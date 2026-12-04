@@ -84,7 +84,7 @@ jobs:
                   raise
               exists = False
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"already_published={str(exists).lower()}\\n")
+              output.write("already_published=" + str(exists).lower() + chr(10))
           print("Version already exists on PyPI; skipping upload." if exists else "Version not yet on PyPI.")
           PY
       - name: Publish with PyPI trusted publishing
