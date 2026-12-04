@@ -2,13 +2,13 @@
 
 ## Trust boundaries
 
-The model provider is untrusted for authorization. Model output is a proposal, not an executable command. Core is authoritative for network principals, grants, assignments, operation validation and finality. The device is authoritative for local private memory and enabled hardware capabilities.
+The model provider is untrusted for authorization. Model output is a proposal, not an executable command. Core is authoritative for network principals, grants, assignments, transaction validation and finality. The device is authoritative for local private memory and enabled hardware capabilities.
 
-The Agent private key must be device-generated, encrypted at rest and never shared with the Entity creator or model provider. The outer network operations are signed by the principal who owns the relevant authority; the Agent enrollment proof is signed by the device Agent key.
+The Agent private key is generated and retained on the participant device. Enrollment sends only its public key and proof of possession. The Entity controller signs Agent registration/key-enrollment operations; the Agent key signs only the enrollment proof and subsequent operations explicitly authorized by core.
 
 ## Risk levels
 
-Bots policy raises sensitive tool names to at least their protected risk classification even if a model labels them LOW:
+Sensitive tool names receive a protected minimum classification regardless of the risk label returned by the model:
 
 | Tool family | Minimum risk |
 | --- | --- |
@@ -16,28 +16,34 @@ Bots policy raises sensitive tool names to at least their protected risk classif
 | external.call*, external.message*, private.export*, device.erase | CRITICAL |
 | filesystem.delete* | CRITICAL |
 | filesystem.write*, browser.submit* | HIGH |
-| Other registered tools | The host's declared classification |
+| Other registered tools | Host-declared classification |
 
-LOW risk may run unattended only when the owner enables it and the tool is registered. MEDIUM defaults to approval. HIGH and CRITICAL require a fresh owner approval bound to the exact proposal ID. Unknown tools are denied.
+LOW risk may run unattended only when the owner enables it and the tool is installed. MEDIUM defaults to approval. HIGH and CRITICAL require fresh owner approval bound to the exact proposal ID. Unknown tools are denied. Device compute and storage estimates are checked against local limits.
 
-The device UI should show the tool, exact target/resource, arguments, why the Agent proposed it, estimated impact, expiry and whether it changes network state. Approval should not be reused for a modified proposal.
+The device UI should show tool, exact target/resource, arguments, reason, estimated impact and expiry. Approval should never be reused for modified arguments.
 
 ## Wallet and network authority
 
-An Agent assigned to a participant Personal Entity does not gain authority over a Wallet. Network financial operations must pass through core signed transaction validation and the relevant wallet permissions. A model cannot sign. The Agent runtime must not store participant or wallet private keys in prompts.
+An Agent assigned to a Personal Entity does not gain authority over a Wallet. Network financial operations must pass through core signed transaction validation and relevant wallet permissions. A model cannot sign. The Agent runtime must not place participant or wallet private keys in prompts.
 
-The capability API is exact-scope and deny-by-default. Do not widen a grant to wildcard scope or assume that READ, WRITE, OWN and ACT imply each other. A capability grant must be active and attached to the Agent's active assignment for the matching Entity.
+Capabilities are exact-scope and deny-by-default. READ, WRITE, OWN and ACT do not imply each other. An active Agent ALLOW must be attached to its active assignment for the exact matching Entity scope. Explicit DENY always wins.
 
 ## Local privacy and remote inference
 
-The encrypted file vault uses scrypt to derive an AES-256-GCM key and authenticates the encrypted payload. This protects data at rest while the device is locked; it cannot protect the runtime from a compromised or unlocked device. Mobile applications should use native keychain/keystore implementations behind the same vault interface.
+The Node file vault uses scrypt to derive an AES-256-GCM key and authenticates encrypted data. This protects data at rest while locked; it cannot protect a compromised or unlocked device. Mobile apps should use NativeSecureVault backed by iOS Keychain, Android Keystore or another secure OS service.
 
-Local memory must not be uploaded merely because the Entity selected a remote model. Remote inference requires explicit consent and should send only the context needed for the current task. The host must explain which provider receives prompts and apply that provider's retention terms.
+Local memory is not uploaded merely because an Entity selected a remote model. Remote inference requires explicit opt-in because prompt context may be processed off-device. The host should explain which provider receives prompts and apply its data-retention terms.
 
 ## Memory deletion and ledger reconstruction
 
-Local private thoughts and experiences are not replicated to the network by default. When local memory is deleted, only committed network events remain recoverable through the Evechain ledger. This includes verifiable network actions and identity/assignment/grant events; it does not include conversations, plans, preferences or device activity that were never committed.
+Local private thoughts and experiences are not replicated to the network by default. When local memory is erased, the event root is retained as a chain anchor and private event details/summaries are removed. The reconstruction cursor resets. A full scan of Evechain ledger events then rebuilds local references to committed Agent-related events and actions.
+
+Recovery includes only data actually committed: registration, key lifecycle, assignments, capabilities and transactions signed by the Agent. It cannot recover private thoughts, conversations, drafts, preferences or device activity that were never committed. Local deletion is not a network-history deletion.
 
 ## Lifecycle
 
-The local Deceased stage stops further local Agent activity. An authorized Entity controller may revoke its core Agent identity. Deletion of local encrypted memory does not delete immutable core history, and revoking a core Agent does not erase private device data; the owner controls local deletion separately.
+The local DECEASED stage stops local cognition and tools. An authorized Entity controller may revoke the core Agent identity. Revocation preserves immutable ledger history and does not erase private device data; the participant controls local deletion separately.
+
+## Mobile platform restrictions
+
+NativeSecureVault, DevicePermissionBroker and DeviceBackgroundScheduler are host bridge contracts. The mobile application must implement them with native APIs and request user permission. The library cannot bypass iOS/Android permission prompts, app sandboxing, call controls or background execution restrictions. Voice calling and messaging also need a configured service adapter.

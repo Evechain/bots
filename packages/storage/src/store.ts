@@ -8,15 +8,36 @@ export interface SemanticSummary {
 }
 export interface AgentMemorySnapshot {
   version: 1; agent_id: string; events: AgentEvent[];
-  semantic_summaries: SemanticSummary[]; last_known_root: string; next_sequence: number;
+  semantic_summaries: SemanticSummary[]; last_known_root: string;
+  next_sequence: number; network_history_cursor: number;
 }
 function emptySnapshot(agentId: string): AgentMemorySnapshot {
-  return { version: 1, agent_id: agentId, events: [], semantic_summaries: [], last_known_root: "", next_sequence: 1 };
+  return {
+    version: 1, agent_id: agentId, events: [], semantic_summaries: [],
+    last_known_root: "", next_sequence: 1, network_history_cursor: 0,
+  };
 }
 function calculateEventHash(event: AgentEvent): string {
   const { hash, ...base } = event;
   void hash;
   return blake3Hex(canonicalJsonBytes(base));
+}
+function objectValue(value: JsonValue): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+}
+function referencesAgent(event: LedgerEvent, agentId: string, publicKey: string): boolean {
+  if (event.actor_pubkey.toLowerCase() === publicKey.toLowerCase()) return true;
+  const data = objectValue(event.payload);
+  const direct = typeof data.agent_id === "string" && data.agent_id === agentId;
+  const agent = objectValue((data.agent ?? null) as JsonValue);
+  const assignment = objectValue((data.assignment ?? null) as JsonValue);
+  const grant = objectValue((data.grant ?? null) as JsonValue);
+  const subject = objectValue((grant.subject ?? data.subject ?? null) as JsonValue);
+  return direct
+    || agent.agent_id === agentId
+    || assignment.agent_id === agentId
+    || (subject.kind === "AGENT" && subject.id === agentId);
 }
 export class DeviceMemoryStore {
   constructor(private readonly vault: JsonVault, private readonly agentId: string) {}
@@ -64,9 +85,7 @@ export class DeviceMemoryStore {
     all[this.key()] = state;
     await this.vault.save(all);
   }
-  async appendExisting(event: AgentEvent): Promise<void> {
-    await this.appendBatch([event]);
-  }
+  async appendExisting(event: AgentEvent): Promise<void> { await this.appendBatch([event]); }
   async recent(limit = 32): Promise<AgentEvent[]> {
     if (!Number.isInteger(limit) || limit < 0) throw new RangeError("limit must be non-negative");
     return (await this.snapshot()).events.slice(-limit);
@@ -83,7 +102,9 @@ export class DeviceMemoryStore {
     const removed = state.events.slice(0, removedCount);
     const lastRemoved = removed.at(-1);
     const tokens = new Map<string, number>();
+    const kindCounts: Record<string, number> = {};
     for (const event of removed) {
+      kindCounts[event.kind] = (kindCounts[event.kind] ?? 0) + 1;
       const text = JSON.stringify(event.payload).toLowerCase();
       for (const token of text.match(/[a-z0-9_-]{3,}/g) ?? []) tokens.set(token, (tokens.get(token) ?? 0) + 1);
     }
@@ -92,7 +113,10 @@ export class DeviceMemoryStore {
       agent_id: this.agentId, through_sequence: lastRemoved?.sequence ?? 0,
       anchor_root: lastRemoved?.hash ?? state.last_known_root,
       event_count: removed.length,
-      topics: [...tokens.entries()].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([token]) => token),
+      topics: [
+        ...Object.entries(kindCounts).map(([kind, count]) => kind.toLowerCase() + ":" + count),
+        ...[...tokens.entries()].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([token]) => token),
+      ],
       compacted_at_ms: options.nowMs ?? Date.now(),
     });
     state.events = state.events.slice(removedCount);
@@ -100,35 +124,76 @@ export class DeviceMemoryStore {
     await this.vault.save(all);
     return state;
   }
-  /** Rebuilds only committed network facts; local-only thoughts and unsent data are excluded. */
+
+  /**
+   * Removes private local event detail but keeps the latest chain root and sequence as an
+   * anchor. Resets the network cursor so a later full ledger scan can rebuild committed facts.
+   */
+  async erasePrivateMemory(anchor: { eventRoot: string; eventSequence: number }): Promise<AgentMemorySnapshot> {
+    const all = await this.all();
+    const state = structuredClone(
+      (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId),
+    );
+    if (
+      state.last_known_root !== anchor.eventRoot
+      || state.next_sequence !== anchor.eventSequence + 1
+    ) throw new Error("Cannot erase memory: supplied Agent profile does not match the local event journal");
+    state.events = [];
+    state.semantic_summaries = [];
+    state.network_history_cursor = 0;
+    all[this.key()] = state;
+    await this.vault.save(all);
+    return state;
+  }
+
+  /**
+   * Reconstructs committed events related to this Agent from a complete ledger scan.
+   * The caller must pass all pages, not a partial page, so the cursor remains safe.
+   */
   async restoreCommittedNetworkFacts(ledgerEvents: LedgerEvent[], agentPublicKey: string): Promise<number> {
-    const snapshot = await this.snapshot();
-    const known = new Set(snapshot.events.map((event) => {
-      const payload = event.payload;
-      return payload && typeof payload === "object" && !Array.isArray(payload)
-        ? (payload as Record<string, JsonValue>).source_event_hash : null;
-    }).filter((value): value is string => typeof value === "string"));
-    const relevant = ledgerEvents.filter((event) => {
-      const payload = event.payload;
-      const data = payload && typeof payload === "object" && !Array.isArray(payload)
-        ? payload as Record<string, unknown> : {};
-      const nestedAgent = data.agent && typeof data.agent === "object"
-        ? data.agent as Record<string, unknown> : {};
-      return event.actor_pubkey.toLowerCase() === agentPublicKey.toLowerCase()
-        || data.agent_id === this.agentId || nestedAgent.agent_id === this.agentId;
-    }).sort((a, b) => a.sequence - b.sequence);
-    let count = 0;
+    const all = await this.all();
+    const state = structuredClone(
+      (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId),
+    );
+    const ordered = [...ledgerEvents].sort((a, b) => a.sequence - b.sequence);
+    const maxSequence = ordered.at(-1)?.sequence ?? state.network_history_cursor;
+    const relevant = ordered.filter((event) =>
+      event.sequence > state.network_history_cursor && referencesAgent(event, this.agentId, agentPublicKey)
+    );
+    const newEvents: AgentEvent[] = [];
     for (const source of relevant) {
-      if (known.has(source.event_hash)) continue;
-      await this.append("NETWORK_EVENT_REFERENCE", {
-        source_event_id: source.event_id, source_event_hash: source.event_hash,
-        source_sequence: source.sequence, operation: source.operation,
-        entity_kind: source.entity_kind, entity_id: source.entity_id,
+      const previous = newEvents.at(-1)?.hash ?? state.last_known_root;
+      const sequence = state.next_sequence + newEvents.length;
+      const base = {
+        event_id: this.agentId + ":network:" + source.sequence + ":" + source.event_hash,
+        agent_id: this.agentId,
+        sequence,
+        kind: "NETWORK_EVENT_REFERENCE" as const,
         timestamp_ms: source.timestamp_ms,
-      }, 1, source.timestamp_ms);
-      known.add(source.event_hash);
-      count += 1;
+        parent_ids: previous ? [previous] : [],
+        payload: {
+          source_event_id: source.event_id,
+          source_event_hash: source.event_hash,
+          source_sequence: source.sequence,
+          operation: source.operation,
+          entity_kind: source.entity_kind,
+          entity_id: source.entity_id,
+          source_payload: source.payload,
+        },
+        embedding: null,
+        confidence: 1,
+        previous_hash: previous,
+      };
+      newEvents.push({ ...base, hash: blake3Hex(canonicalJsonBytes(base)) });
     }
-    return count;
+    for (const event of newEvents) {
+      state.events.push(event);
+      state.last_known_root = event.hash;
+      state.next_sequence += 1;
+    }
+    state.network_history_cursor = maxSequence;
+    all[this.key()] = state;
+    await this.vault.save(all);
+    return newEvents.length;
   }
 }

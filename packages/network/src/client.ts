@@ -4,11 +4,9 @@ import type {
   CapabilityGrant, LedgerEvent, LedgerEventPage, NetworkInfo, NetworkSigner, PrincipalRef,
 } from "../../shared/src/types.js";
 import type { NonceProvider } from "./signers.js";
-
+export const SUPPORTED_PROTOCOL_VERSION = "vector-network/2.0.0";
 export type NetworkOperation = { op: string; payload: Record<string, unknown> };
-export interface Web4ReadRequest {
-  network_id: string; actor_pubkey: string; timestamp_ms: number; signature: string;
-}
+export interface Web4ReadRequest { network_id: string; actor_pubkey: string; timestamp_ms: number; signature: string }
 export class EvechainApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string, readonly details?: unknown) {
     super(message); this.name = "EvechainApiError";
@@ -40,6 +38,9 @@ export class EvechainClient {
   async connect(): Promise<NetworkInfo> {
     const info = await this.request<NetworkInfo>("/v1/network/info");
     if (!info.network_id || !info.protocol_version) throw new Error("Core returned incomplete network identity");
+    if (info.protocol_version !== SUPPORTED_PROTOCOL_VERSION) {
+      throw new Error("Unsupported Evechain protocol version: " + info.protocol_version);
+    }
     if (this.expectedNetworkId && info.network_id !== this.expectedNetworkId) {
       throw new Error("Connected network ID differs from the configured network");
     }
@@ -48,9 +49,7 @@ export class EvechainClient {
     return info;
   }
   async networkInfo(): Promise<NetworkInfo> { return this.connectedInfo ?? this.connect(); }
-  async web4Summary(): Promise<Record<string, unknown>> {
-    return this.request<Record<string, unknown>>("/v1/web4/summary");
-  }
+  async web4Summary(): Promise<Record<string, unknown>> { return this.request<Record<string, unknown>>("/v1/web4/summary"); }
   async submitOperation(operation: NetworkOperation, signer: NetworkSigner): Promise<Record<string, unknown>> {
     const info = await this.networkInfo();
     const actor = signer.public_key_hex.trim().toLowerCase();
@@ -72,32 +71,23 @@ export class EvechainClient {
       }),
     });
   }
-  createEntity(
-    entityId: string, entityType: string, name: string,
-    parentEntityId: string | null, metadata: Record<string, string>, signer: NetworkSigner,
-  ): Promise<Record<string, unknown>> {
+  createEntity(entityId: string, entityType: string, name: string, parentEntityId: string | null, metadata: Record<string, string>, signer: NetworkSigner): Promise<Record<string, unknown>> {
     return this.submitOperation({
       op: "CreateEntity",
       payload: { entity_id: entityId, entity_type: entityType, name, parent_entity_id: parentEntityId, metadata },
     }, signer);
   }
-  registerAgent(
-    agentId: string, controller: PrincipalRef, metadata: Record<string, string>, signer: NetworkSigner,
-  ): Promise<Record<string, unknown>> {
+  registerAgent(agentId: string, controller: PrincipalRef, metadata: Record<string, string>, signer: NetworkSigner): Promise<Record<string, unknown>> {
     return this.submitOperation({ op: "RegisterAgent", payload: { agent_id: agentId, controller, metadata } }, signer);
   }
-  enrollAgentKey(
-    agentId: string, publicKeyHex: string, popNonce: string, popSignature: string, signer: NetworkSigner,
-  ): Promise<Record<string, unknown>> {
+  enrollAgentKey(agentId: string, publicKeyHex: string, popNonce: string, popSignature: string, signer: NetworkSigner): Promise<Record<string, unknown>> {
     return this.submitOperation({
       op: "EnrollAgentKey",
       payload: { agent_id: agentId, public_key_hex: publicKeyHex, pop_nonce: popNonce, pop_signature: popSignature },
     }, signer);
   }
   grantCapability(grant: CapabilityGrant, signer: NetworkSigner): Promise<Record<string, unknown>> {
-    const order: Record<CapabilityGrant["rights"][number], number> = {
-      READ: 0, WRITE: 1, OWN: 2, ACT: 3,
-    };
+    const order: Record<CapabilityGrant["rights"][number], number> = { READ: 0, WRITE: 1, OWN: 2, ACT: 3 };
     const normalized: CapabilityGrant = {
       ...grant,
       rights: [...new Set(grant.rights)].sort((a, b) => order[a] - order[b]),
@@ -108,10 +98,7 @@ export class EvechainClient {
     };
     return this.submitOperation({ op: "GrantCapability", payload: { grant: normalized } }, signer);
   }
-  assignAgent(
-    assignmentId: string, entityId: string, agentId: string,
-    grantIds: string[], signer: NetworkSigner, expiresAtMs: number | null = null,
-  ): Promise<Record<string, unknown>> {
+  assignAgent(assignmentId: string, entityId: string, agentId: string, grantIds: string[], signer: NetworkSigner, expiresAtMs: number | null = null): Promise<Record<string, unknown>> {
     return this.submitOperation({
       op: "AssignAgent",
       payload: {
@@ -138,9 +125,7 @@ export class EvechainClient {
     }
     return events.sort((a, b) => a.sequence - b.sequence);
   }
-  private async signedWeb4Read(
-    resourceEntityId: string, signer: NetworkSigner,
-  ): Promise<Web4ReadRequest> {
+  private async signedWeb4Read(resourceEntityId: string, signer: NetworkSigner): Promise<Web4ReadRequest> {
     const info = await this.networkInfo();
     const timestamp = Date.now();
     const actor = signer.public_key_hex.toLowerCase();
@@ -161,9 +146,7 @@ export class EvechainClient {
       { method: "POST", body: JSON.stringify(authorization) },
     );
   }
-  async readPerson(
-    personId: string, personalEntityId: string, signer: NetworkSigner,
-  ): Promise<Record<string, unknown>> {
+  async readPerson(personId: string, personalEntityId: string, signer: NetworkSigner): Promise<Record<string, unknown>> {
     const authorization = await this.signedWeb4Read(personalEntityId, signer);
     return this.request<Record<string, unknown>>(
       "/v1/web4/read/persons/" + encodeURIComponent(personId),

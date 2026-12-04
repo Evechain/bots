@@ -2,7 +2,7 @@
 
 ## 1. Publish a Bots-enabled Entity
 
-An Entity creator chooses an existing provider and model ID. The provider credentials remain off-chain. Add these namespaced metadata values to the Entity's normal CreateEntity request.
+An Entity creator chooses an existing provider and model ID. Provider credentials remain off-chain. Add these namespaced metadata values to the normal CreateEntity request.
 
 ~~~ts
 import { EvechainClient, buildEntityBotMetadata } from "../packages/network/src/index.js";
@@ -27,27 +27,18 @@ await network.createEntity(
 );
 ~~~
 
-The example values are illustrative. Use real Space and Region IDs returned by the target network. When using REGION scope, include the Region ID. The core Entity creation operation still requires the caller to have the core authority to create an Entity; bots metadata does not grant authority.
+These IDs are illustrative; use actual Space and Region IDs. The core CreateEntity operation still requires authority. Bots metadata does not grant it. A Ghost Entity uses GHOST scope and bots.ghost=true; it is still an ordinary Web4 Entity in core. PRIVATE Entities are not shown in the public directory.
 
-A Ghost Entity uses scope GHOST and bots.ghost=true. It remains an ordinary Web4 Entity at the core layer. Directory visibility is opt-in. PRIVATE Entities are not shown in the public selector.
+## 2. Entity controller provisions an Agent
 
-## 2. Entity creator provisions an Agent
-
-Each participant device gets a distinct Agent principal and unique public key. The selected Entity controller must sign RegisterAgent and EnrollAgentKey. The enrollment proof-of-possession is signed by the newly generated device Agent key.
-
-Never create one Entity Agent key and copy the private key onto every participant device. That would make every participant share the same signer identity.
+Each participant device gets a distinct Agent principal and unique public key. The selected Entity controller signs RegisterAgent and EnrollAgentKey. The enrollment proof is signed by the new device Agent key. Never copy one Agent private key across participant devices.
 
 ## 3. Participant chooses and grants the Agent
 
-After join, obtain the Person ID and Personal Entity ID from the participant join bootstrap response (or the participant's authorized Web4 Person read). Display the public Entity directory and the permissions requested by the selected Entity.
-
-The participant, as the owner/controller of their Personal Entity, grants exact-scope rights to the Entity Agent and signs AssignAgent. Keep the grant minimal. READ does not imply ACT; ACT does not imply OWN; a grant cannot escape the participant's Personal Entity scope.
+After participant join, obtain Person ID and Personal Entity ID from the join bootstrap response or an authorized Web4 Person read. Display the public Entity directory and the requested permissions. The participant, as owner/controller of their Personal Entity, grants exact-scope rights to the Agent and signs AssignAgent.
 
 ~~~ts
-import {
-  EntityDirectory,
-  provisionEntityAgentForDevice
-} from "../packages/network/src/index.js";
+import { EntityDirectory, provisionEntityAgentForDevice } from "../packages/network/src/index.js";
 
 const directory = new EntityDirectory(network);
 const entities = await directory.listPublicEntities({ scope: "REGION", regionId: "reg_existing" });
@@ -57,11 +48,7 @@ if (!selected) throw new Error("The selected Entity is not currently published")
 const provisioned = await provisionEntityAgentForDevice({
   network,
   selectedEntity: selected,
-  participant: {
-    personId,
-    personalEntityId,
-    participantSigner
-  },
+  participant: { personId, personalEntityId, participantSigner },
   entityControllerSigner,
   profile: {
     displayName: "Mira",
@@ -74,15 +61,15 @@ const provisioned = await provisionEntityAgentForDevice({
   }
 });
 
-// Save provisioned.privateKeyHex immediately into the encrypted device vault.
-// Do not send it to the Entity controller, the model provider or Evechain.
+// Store provisioned.privateKeyHex immediately in the encrypted local vault.
+// Never send it to the Entity controller, inference provider or Evechain.
 ~~~
 
-If the participant is not the Entity controller, they cannot register or enroll an Agent controlled by that Entity. The Entity controller must provision it. The participant only grants the new Agent limited access to the participant's Personal Entity.
+If the participant is not the Entity controller, they cannot register or enroll an Agent controlled by that Entity. The Entity controller must provision it. The participant independently grants that Agent limited access to their own Personal Entity.
 
 ## 4. Initialize local Agent v2
 
-Create the local profile from the provisioned device key. The host must store the private key, profile and episodic memory in its encrypted device vault. A mobile host should wrap the storage interface with the operating system's secure key store.
+Create the local profile from the provisioned device key. Store the key, profile and episodic memory in the encrypted device vault. A mobile host should use the operating system secure key store.
 
 ~~~ts
 import { createAgent, ResidentAgentEngine } from "../packages/runtime/src/index.js";
@@ -91,7 +78,6 @@ import { EncryptedFileVault, DeviceAgentRepository, DeviceMemoryStore } from "..
 const vault = new EncryptedFileVault("./private-data/agent-vault.evb", unlockSecret);
 const profileStore = new DeviceAgentRepository(vault);
 const memoryStore = new DeviceMemoryStore(vault, provisioned.agentId);
-
 const agent = createAgent({
   agentId: provisioned.agentId,
   publicKeyHex: provisioned.publicKeyHex,
@@ -104,35 +90,36 @@ const agent = createAgent({
   biography: "Curious, patient and careful.",
   expectedLifespanMs: 1000 * 60 * 60 * 24 * 365
 });
-
 const resident = await ResidentAgentEngine.create(agent, memoryStore, profileStore);
-const result = await resident.observe({ owner_intent: "Help me organize my week." });
+const result = await resident.observe({
+  observation: { owner_intent: "Help me organize my week." }
+});
 ~~~
 
-The step function emits OBSERVE, THINK, UPDATE_SELF, PREDICT and DECIDE events. The returned decision is not permission to execute an arbitrary tool. The device policy layer still validates each proposal.
+The cognition step emits OBSERVE, THINK, UPDATE_SELF, PREDICT and DECIDE events. A model decision is not permission to execute arbitrary tools; device policy must authorize each proposal.
 
 ## 5. Model selection and personalization
 
-An Entity stores provider and model ID, not API credentials. Each local Agent composes its own identity, biography, stable personality, goals, likes, dislikes, fears, local memories and Entity knowledge into the inference context. The same base model can therefore serve many separate Agents without those Agents sharing identity.
+An Entity stores provider and model ID, not API credentials. Each Agent composes its own identity, biography, stable personality, goals, likes, dislikes, fears, memories and Entity knowledge into the inference context. The same base model can serve many separate Agents without those Agents sharing an identity.
 
-This is runtime adaptation and retrieval, not weight fine-tuning. No model checkpoint is retrained by this repository. Remote inference is opt-in because prompt context may leave the device and be processed by the provider.
+This is runtime adaptation and retrieval, not weight fine-tuning. This repository does not retrain model weights. Remote inference is opt-in because selected prompt context may leave the device and be processed by the provider.
 
-## 6. Local memory, compaction and recovery
+## 6. Local memory, deletion and recovery
 
-Working memory keeps the active context. Episodic memory stores structured events in the encrypted local journal. Semantic summaries preserve selected patterns while the local store prunes older events. The local event journal remains hash-linked through its last-known root and sequence.
+Working memory keeps active context. Episodic memory stores structured events in the encrypted local journal. Semantic summaries preserve selected patterns while the local store prunes older detail. The local journal retains a chain root and sequence across compaction.
 
-To reconstruct network facts, retrieve the core ledger event pages and call DeviceMemoryStore.restoreCommittedNetworkFacts with the Agent ID and device Agent public key. Only events actually committed to Evechain can be recovered. Private thoughts, raw local messages, local files and unsubmitted plans are not present in core and cannot be reconstructed after deletion.
+When the owner deletes local private memory, ResidentAgentEngine.erasePrivateMemory removes local event details and summaries but retains the latest event root as an anchor. The Agent can continue from the next sequence. The network reconstruction cursor is reset.
 
-The runtime does not claim that a pruned local memory is losslessly recoverable. Compaction intentionally discards some local detail.
+Fetch the complete paginated core event history, then call ResidentAgentEngine.rebuildCommittedHistory. It creates local references to network events involving this Agent. This recovers only facts that core committed: registration, key lifecycle, grants, assignments and operations signed by the Agent key. Private thoughts, drafts, unsent messages, local files and unsubmitted plans cannot be reconstructed.
 
-## 7. Device actions and communication
+## 7. Device actions and communications
 
-Register only tools supplied by the host application. DeviceToolHost enforces enabled tool names and the owner policy. Calls, voice messages and message reactions are exposed through DeviceCommunicationAdapter; the host must connect a real platform/provider implementation.
+Register only tools supplied by the host application. DeviceToolHost enforces enabled tool names and owner policy, including compute/storage limits. Calls, voice messages and message reactions use DeviceCommunicationAdapter; the host must connect a real platform/provider implementation and show approval for external communication.
 
-The OS must authorize microphone, notifications, call/telephony, message access and background execution. There is no hidden permission escalation or guarantee of background availability.
+The OS must authorize microphone, notifications, calling, messaging and background execution. There is no hidden permission escalation or guarantee that an app can keep running in the background.
 
 ## 8. Lifespan and retirement
 
-A host should call updateLifecycle on startup, resume and scheduled foreground opportunities. Lifecycle uses the configured local lifespan to move through ACTIVE, DORMANT, AGING, DYING and DECEASED. DECEASED prevents further cognition locally.
+Call updateLifecycle on startup, resume and available scheduled foreground opportunities. The configured lifespan moves the local Agent through ACTIVE, DORMANT, AGING, DYING and DECEASED. DECEASED stops local cognition.
 
-Core v1 has no DECEASED AgentStatus. When the Entity controller wants to retire the network identity, it may submit RevokeAgent under its existing core authority. The history remains in the immutable ledger; a replacement is a newly registered Agent with a new key.
+Core v1 has no DECEASED AgentStatus. An authorized Entity controller can record retirement with RevokeAgent. The revoked Agent and its events remain in the ledger. A replacement is a newly registered Agent with a new key.

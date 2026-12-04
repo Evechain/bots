@@ -28,7 +28,12 @@ export function evaluateProposal(
   if (!capabilities.tools.has(proposal.tool)) return { allowed: false, requiresApproval: false, reason: "Tool is not installed or enabled on this device.", effectiveRisk: risk };
   if (config.disabledTools.includes(proposal.tool)) return { allowed: false, requiresApproval: false, reason: "Tool is disabled by owner policy.", effectiveRisk: risk };
   if (proposal.confidence < 0 || proposal.confidence > 1) return { allowed: false, requiresApproval: false, reason: "Proposal confidence is invalid.", effectiveRisk: risk };
-
+  if ((proposal.estimated_compute_units ?? 0) > capabilities.max_compute_units) {
+    return { allowed: false, requiresApproval: false, reason: "Task exceeds the device compute budget.", effectiveRisk: risk };
+  }
+  if ((proposal.estimated_storage_bytes ?? 0) > capabilities.max_storage_bytes) {
+    return { allowed: false, requiresApproval: false, reason: "Task exceeds the device storage budget.", effectiveRisk: risk };
+  }
   const needsApproval = risk === "HIGH" || risk === "CRITICAL"
     || (risk === "MEDIUM" && !config.autoApproveMediumRisk)
     || (risk === "LOW" && !config.autoApproveLowRisk);
@@ -38,9 +43,6 @@ export function evaluateProposal(
     && approval.proposal_id === proposal.proposal_id
     && approval.approved_at_ms <= now
     && now - approval.approved_at_ms <= config.approvalMaxAgeMs;
-  if (!approved) return {
-    allowed: false, requiresApproval: true,
-    reason: "Fresh owner approval is required for this action.", effectiveRisk: risk,
-  };
+  if (!approved) return { allowed: false, requiresApproval: true, reason: "Fresh owner approval is required for this action.", effectiveRisk: risk };
   return { allowed: true, requiresApproval: true, reason: "Fresh owner approval matches this proposal.", effectiveRisk: risk };
 }
