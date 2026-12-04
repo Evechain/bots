@@ -96,7 +96,7 @@ export function buildEntityBotMetadata(input: {
 
 export class EvechainClient {
   readonly baseUrl: string;
-  private readonly expectedNetworkId?: string;
+  private readonly expectedNetworkId: string | undefined;
   private readonly fetcher: typeof fetch;
   private readonly nonceProvider: NonceProvider;
   private connectedInfo: NetworkInfo | null = null;

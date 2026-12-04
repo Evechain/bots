@@ -1,17 +1,17 @@
-# @evechain/bots
+# @evechain/bots-sdk
 
 JavaScript and TypeScript SDK for Evechain Web4. Supports Node.js 20+ and modern runtimes with Web Crypto and Fetch APIs.
 
 ## Install
 
 ```sh
-npm install @evechain/bots
+npm install @evechain/bots-sdk
 ```
 
 ## Create an Entity
 
 ```ts
-import { EvechainClient, createEd25519Keypair, buildEntityBotMetadata } from "@evechain/bots";
+import { EvechainClient, createEd25519Keypair, buildEntityBotMetadata } from "@evechain/bots-sdk";
 
 const signer = await createEd25519Keypair();
 const client = new EvechainClient({

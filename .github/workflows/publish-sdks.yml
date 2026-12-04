@@ -19,7 +19,7 @@ jobs:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
       - run: npm install
-      - run: npm run build --workspace=@evechain/bots
+      - run: npm run build --workspace=@evechain/bots-sdk
       - name: Publish with npm provenance
         working-directory: sdks/javascript
         run: npm publish --access public --provenance

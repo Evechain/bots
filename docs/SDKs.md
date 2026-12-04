@@ -8,7 +8,7 @@ The source packages and CI validation are included in this repository. Registry 
 
 | Language | Install |
 | --- | --- |
-| JavaScript / TypeScript | `npm install @evechain/bots` |
+| JavaScript / TypeScript | `npm install @evechain/bots-sdk` |
 | Python | `python -m pip install evechainbots` |
 | Go | `go get github.com/Evechain/bots/sdks/go` |
 | Rust | Add `evechainbots = "0.1"` to Cargo.toml |
@@ -56,7 +56,7 @@ The first SDK release includes process-local nonce providers for quickstarts and
 Before publishing the first version, maintainers should:
 
 1. Confirm the package names are available and owned by the Evechain maintainers.
-2. Configure npm trusted publishing for `@evechain/bots` from this repository's GitHub Actions release workflow.
+2. Configure npm trusted publishing for `@evechain/bots-sdk` from this repository's GitHub Actions release workflow.
 3. Configure PyPI Trusted Publishing for project `evechainbots` and this repository/workflow.
 4. Add a `CARGO_REGISTRY_TOKEN` repository secret for crates.io.
 5. Create a release tag such as `v0.1.0` after the multi-OS CI matrix passes.

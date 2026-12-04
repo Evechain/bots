@@ -29,7 +29,7 @@ Developers can integrate Evechain Bots from JavaScript/TypeScript, Python, Go or
 
 | Language | Install |
 | --- | --- |
-| JavaScript / TypeScript | `npm install @evechain/bots` |
+| JavaScript / TypeScript | `npm install @evechain/bots-sdk` |
 | Python | `python -m pip install evechainbots` |
 | Go | `go get github.com/Evechain/bots/sdks/go` |
 | Rust | `evechainbots = "0.1"` in Cargo.toml |
