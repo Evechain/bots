@@ -20,10 +20,25 @@ export interface EntityAgentProfile {
   allowedEntityActions?: string[];
   walletId?: string;
 }
+export interface DeviceAgentKeyStore {
+  persist(agentId: string, record: { public_key_hex: string; private_key_hex: string }): Promise<void>;
+}
+
+export class EntityAgentProvisioningError extends Error {
+  constructor(
+    readonly agentId: string,
+    readonly failedStage: string,
+    readonly originalError: unknown,
+  ) {
+    const detail = originalError instanceof Error ? originalError.message : "unknown failure";
+    super("Entity Agent provisioning failed at " + failedStage + " for " + agentId + ": " + detail);
+    this.name = "EntityAgentProvisioningError";
+  }
+}
+
 export interface ProvisionedDeviceAgent {
   agentId: string;
   publicKeyHex: string;
-  privateKeyHex: string;
   assignmentId: string;
   grantIds: string[];
   selectedEntityId: string;
@@ -43,6 +58,7 @@ export async function provisionEntityAgentForDevice(input: {
   participant: ParticipantBinding;
   entityControllerSigner: NetworkSigner;
   profile: EntityAgentProfile;
+  deviceKeyStore: DeviceAgentKeyStore;
   deviceKey?: DeviceKeypair;
 }): Promise<ProvisionedDeviceAgent> {
   const { network, selectedEntity, participant, profile } = input;
@@ -56,62 +72,80 @@ export async function provisionEntityAgentForDevice(input: {
   const deviceKey = input.deviceKey ?? createEd25519Keypair();
   const agentId = makeId("agt");
   const createdAt = Date.now();
-  const controller: PrincipalRef = { kind: "ENTITY", id: selectedEntity.entity.entity_id };
+  let stage = "PERSIST_DEVICE_KEY";
 
-  await network.registerAgent(agentId, controller, {
-    "bots.runtime": "agent-v2",
-    "bots.identity.display_name": profile.displayName,
-    "bots.identity.gender_presentation": profile.genderPresentation,
-    "bots.identity.pronouns": profile.pronouns.join(","),
-    "bots.identity.profile": "device-local",
-    "bots.model.provider": selectedEntity.model.provider,
-    "bots.model.id": selectedEntity.model.model_id,
-    "bots.lifespan_ms": String(profile.expectedLifespanMs),
-    "bots.device_resident": "true",
-  }, input.entityControllerSigner);
+  try {
+    // Persist before the first network mutation so partial failures are resumable.
+    await input.deviceKeyStore.persist(agentId, {
+      public_key_hex: deviceKey.public_key_hex,
+      private_key_hex: deviceKey.private_key_hex,
+    });
 
-  const networkId = (await network.networkInfo()).network_id;
-  const popNonce = randomUUID();
-  const popBytes = agentEnrollmentBytes(networkId, agentId, deviceKey.public_key_hex, 1, popNonce);
-  const popSignature = await deviceKey.sign(popBytes);
-  await network.enrollAgentKey(
-    agentId, deviceKey.public_key_hex, popNonce, popSignature, input.entityControllerSigner,
-  );
+    const controller: PrincipalRef = { kind: "ENTITY", id: selectedEntity.entity.entity_id };
+    stage = "REGISTER_AGENT";
+    await network.registerAgent(agentId, controller, {
+      "bots.runtime": "agent-v2",
+      "bots.identity.display_name": profile.displayName,
+      "bots.identity.gender_presentation": profile.genderPresentation,
+      "bots.identity.pronouns": profile.pronouns.join(","),
+      "bots.identity.profile": "device-local",
+      "bots.model.provider": selectedEntity.model.provider,
+      "bots.model.id": selectedEntity.model.model_id,
+      "bots.lifespan_ms": String(profile.expectedLifespanMs),
+      "bots.device_resident": "true",
+    }, input.entityControllerSigner);
 
-  const grantId = makeId("grt");
-  const grant: CapabilityGrant = {
-    grant_id: grantId,
-    issuer: { kind: "PERSON", id: participant.personId },
-    subject: { kind: "AGENT", id: agentId },
-    scope: { resource_kind: "ENTITY", resource_id: participant.personalEntityId },
-    rights,
-    effect: "ALLOW",
-    constraints: {
-      allowed_operations: [...new Set(profile.allowedEntityActions ?? [])].sort(),
-      not_before_ms: createdAt,
-      expires_at_ms: null,
-      max_amount_per_operation: null,
-      allow_delegation: false,
-    },
-    parent_grant_id: null,
-    delegation_depth: 0,
-    created_at_ms: createdAt,
-    revoked_at_ms: null,
-  };
-  await network.grantCapability(grant, participant.participantSigner);
+    stage = "ENROLL_AGENT_KEY";
+    const networkId = (await network.networkInfo()).network_id;
+    const popNonce = randomUUID();
+    const popBytes = agentEnrollmentBytes(networkId, agentId, deviceKey.public_key_hex, 1, popNonce);
+    const popSignature = await deviceKey.sign(popBytes);
+    await network.enrollAgentKey(
+      agentId, deviceKey.public_key_hex, popNonce, popSignature, input.entityControllerSigner,
+    );
 
-  const assignmentId = makeId("asn");
-  await network.assignAgent(
-    assignmentId, participant.personalEntityId, agentId, [grantId], participant.participantSigner,
-  );
+    stage = "GRANT_CAPABILITY";
+    const grantId = makeId("grt");
+    const grant: CapabilityGrant = {
+      grant_id: grantId,
+      issuer: { kind: "PERSON", id: participant.personId },
+      subject: { kind: "AGENT", id: agentId },
+      scope: { resource_kind: "ENTITY", resource_id: participant.personalEntityId },
+      rights,
+      effect: "ALLOW",
+      constraints: {
+        allowed_operations: [...new Set(profile.allowedEntityActions ?? [])].sort(),
+        not_before_ms: createdAt,
+        expires_at_ms: null,
+        max_amount_per_operation: null,
+        allow_delegation: false,
+      },
+      parent_grant_id: null,
+      delegation_depth: 0,
+      created_at_ms: createdAt,
+      revoked_at_ms: null,
+    };
+    await network.grantCapability(grant, participant.participantSigner);
 
-  return {
-    agentId, publicKeyHex: deviceKey.public_key_hex, privateKeyHex: deviceKey.private_key_hex,
-    assignmentId, grantIds: [grantId], selectedEntityId: selectedEntity.entity.entity_id,
-    personalEntityId: participant.personalEntityId,
-    ...(profile.walletId ? { walletId: profile.walletId } : {}),
-    keyCustody: "DEVICE_ONLY",
-  };
+    stage = "ASSIGN_AGENT";
+    const assignmentId = makeId("asn");
+    await network.assignAgent(
+      assignmentId, participant.personalEntityId, agentId, [grantId], participant.participantSigner,
+    );
+
+    return {
+      agentId,
+      publicKeyHex: deviceKey.public_key_hex,
+      assignmentId,
+      grantIds: [grantId],
+      selectedEntityId: selectedEntity.entity.entity_id,
+      personalEntityId: participant.personalEntityId,
+      ...(profile.walletId ? { walletId: profile.walletId } : {}),
+      keyCustody: "DEVICE_ONLY",
+    };
+  } catch (error) {
+    throw new EntityAgentProvisioningError(agentId, stage, error);
+  }
 }
 
 /** Metadata to include when creating a Bots-enabled Entity with Evechain/core CreateEntity. */
