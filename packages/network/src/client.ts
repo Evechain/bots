@@ -1,6 +1,6 @@
 import { blake3Hex, canonicalJsonBytes, verifyLedgerEvent, createId } from "../../shared/src/canonical.js";
 import type { CapabilityGrant, LedgerEvent, LedgerEventPage, NetworkInfo, NetworkSigner, PrincipalRef } from "../../shared/src/types.js";
-import type { NonceProvider } from "./signers.js";
+import type { NonceProvider } from "./nonce.js";
 export const SUPPORTED_PROTOCOL_VERSION = "vector-network/2.0.0";
 export type NetworkOperation = { op: string; payload: Record<string, unknown> };
 export interface Web4ReadRequest { network_id: string; actor_pubkey: string; timestamp_ms: number; signature: string }

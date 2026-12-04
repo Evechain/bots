@@ -35,9 +35,8 @@ export function agentEnrollmentBytes(
     public_key_hex: publicKeyHex,
   });
 }
-export interface NonceProvider {
-  reserve(networkId: string, actorPublicKey: string, minimumNextNonce?: number): Promise<number>;
-}
+export type { NonceProvider } from "./nonce.js";
+import type { NonceProvider } from "./nonce.js";
 /** In-memory nonce reservation is for deterministic tests only. */
 export class MemoryNonceProvider implements NonceProvider {
   private readonly next = new Map<string, number>();

@@ -8,9 +8,8 @@ ed25519.hashes.sha512 = (message) => Uint8Array.from(sha512(message));
 ed25519.hashes.sha512Async = async (message) => Uint8Array.from(sha512(message));
 
 export interface DeviceKeypair extends NetworkSigner { private_key_hex: string }
-export interface NonceProvider {
-  reserve(networkId: string, actorPublicKey: string, minimumNextNonce?: number): Promise<number>;
-}
+export type { NonceProvider } from "./nonce.js";
+import type { NonceProvider } from "./nonce.js";
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
