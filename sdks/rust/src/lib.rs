@@ -7,7 +7,7 @@ use reqwest::blocking::Client as HttpClient;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -61,12 +61,43 @@ pub struct CreateEntityInput {
     pub metadata: HashMap<String, String>,
 }
 
+pub trait NonceProvider: Send + Sync {
+    fn reserve(&self, network_id: &str, actor_public_key: &str, minimum_next_nonce: u64) -> Result<u64, String>;
+}
+
+/// Process-local nonce tracking for tests and short-lived programs.
+pub struct InMemoryNonceProvider {
+    next: Mutex<HashMap<String, u64>>,
+}
+
+impl InMemoryNonceProvider {
+    pub fn new() -> Self {
+        Self { next: Mutex::new(HashMap::new()) }
+    }
+}
+
+impl Default for InMemoryNonceProvider {
+    fn default() -> Self { Self::new() }
+}
+
+impl NonceProvider for InMemoryNonceProvider {
+    fn reserve(&self, network_id: &str, actor_public_key: &str, minimum_next_nonce: u64) -> Result<u64, String> {
+        if minimum_next_nonce == 0 { return Err("minimum nonce must be positive".into()); }
+        let key = format!("{}:{}", network_id, actor_public_key.to_lowercase());
+        let mut next = self.next.lock().map_err(|error| error.to_string())?;
+        let nonce = (*next.get(&key).unwrap_or(&1)).max(minimum_next_nonce);
+        let following = nonce.checked_add(1).ok_or("nonce space exhausted")?;
+        next.insert(key, following);
+        Ok(nonce)
+    }
+}
+
 pub struct EvechainClient {
     base_url: String,
     expected_network_id: Option<String>,
     http: HttpClient,
     connected_info: Mutex<Option<NetworkInfo>>,
-    next_nonces: Mutex<HashMap<String, u64>>,
+    nonce_provider: Arc<dyn NonceProvider>,
 }
 
 impl EvechainClient {
@@ -84,7 +115,7 @@ impl EvechainClient {
             expected_network_id: None,
             http,
             connected_info: Mutex::new(None),
-            next_nonces: Mutex::new(HashMap::new()),
+            nonce_provider: Arc::new(InMemoryNonceProvider::new()),
         })
     }
 
@@ -139,13 +170,10 @@ impl EvechainClient {
         self.connect()
     }
 
-    fn reserve_nonce(&self, network_id: &str, actor: &str) -> Result<u64, String> {
-        let key = format!("{}:{}", network_id, actor.to_lowercase());
-        let mut nonces = self.next_nonces.lock().map_err(|error| error.to_string())?;
-        let nonce = *nonces.get(&key).unwrap_or(&1);
-        let next = nonce.checked_add(1).ok_or("nonce space exhausted")?;
-        nonces.insert(key, next);
-        Ok(nonce)
+    /// Replace the process-local nonce allocator with durable, actor-scoped storage.
+    pub fn with_nonce_provider(mut self, provider: Arc<dyn NonceProvider>) -> Self {
+        self.nonce_provider = provider;
+        self
     }
 
     pub fn create_entity(&self, input: CreateEntityInput, signer: &Ed25519Signer) -> Result<Value, String> {
@@ -154,7 +182,7 @@ impl EvechainClient {
         }
         let info = self.network_info()?;
         let actor = signer.public_key_hex();
-        let nonce = self.reserve_nonce(&info.network_id, &actor)?;
+        let nonce = self.nonce_provider.reserve(&info.network_id, &actor, 1)?;
         let request_id = format!("req_{}", Uuid::new_v4().simple());
         let timestamp_ms = SystemTime::now().duration_since(UNIX_EPOCH)
             .map_err(|error| error.to_string())?.as_millis() as u64;
