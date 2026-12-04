@@ -1,0 +1,17 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "moduleResolution": "bundler",
+    "moduleSuffixes": [".native", ".ios", ".android", ""],
+    "baseUrl": ".",
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": [
+    "app/**/*.ts", "app/**/*.tsx", "src/**/*.ts",
+    "../../packages/**/*.ts", "expo-env.d.ts"
+  ],
+  "exclude": ["node_modules", "../../node_modules"]
+}
