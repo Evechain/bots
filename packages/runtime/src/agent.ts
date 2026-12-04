@@ -1,48 +1,27 @@
 import { randomUUID } from "node:crypto";
 import { blake3Hex, canonicalJsonBytes } from "../../shared/src/canonical.js";
 import type {
-  AgentEvent, AgentEventKind, AgentGoal, AgentPersonality, AgentRuntimeState,
-  AgentSelfModel, AgentV2, IntrinsicDrives, JsonValue, Vector,
+  AgentEvent, AgentEventKind, AgentGoal, AgentPersonality, AgentSelfModel,
+  AgentV2, IntrinsicDrives, JsonValue, Vector,
 } from "../../shared/src/types.js";
 
 export interface CreateAgentInput {
-  agentId: string;
-  publicKeyHex: string;
-  personId: string;
-  personalEntityId: string;
-  selectedEntityId: string;
-  displayName: string;
+  agentId: string; publicKeyHex: string; personId: string;
+  personalEntityId: string; selectedEntityId: string; displayName: string;
   genderPresentation?: AgentPersonality["gender_presentation"];
-  pronouns?: string[];
-  biography?: string;
-  expectedLifespanMs: number;
-  nowMs?: number;
-  walletId?: string;
-  computeBudget?: number;
+  pronouns?: string[]; biography?: string; expectedLifespanMs: number;
+  nowMs?: number; walletId?: string; computeBudget?: number;
 }
-
-export interface AgentStepInput {
-  observation: JsonValue;
-  nowMs?: number;
-  predictionError?: number;
-}
-
+export interface AgentStepInput { observation: JsonValue; nowMs?: number; predictionError?: number }
 export interface AgentDecision {
   action_type: "QUERY" | "REFLECT" | "REST" | "NOTIFY";
-  target: string | null;
-  parameters: Record<string, JsonValue>;
-  confidence: number;
-  reason: string;
+  target: string | null; parameters: Record<string, JsonValue>;
+  confidence: number; reason: string;
 }
-
 export interface AgentStepResult {
-  agent: AgentV2;
-  events: AgentEvent[];
-  prediction: Vector;
-  predictionError: number;
-  decision: AgentDecision;
+  agent: AgentV2; events: AgentEvent[]; prediction: Vector;
+  predictionError: number; decision: AgentDecision;
 }
-
 const clamp = (value: number, min = 0, max = 1): number => Math.max(min, Math.min(max, value));
 const zeros = (size: number): number[] => Array.from({ length: size }, () => 0);
 
@@ -62,17 +41,13 @@ export function vectorize(value: string, dimensions = 32): Vector {
   const norm = Math.sqrt(output.reduce((sum, item) => sum + item * item, 0)) || 1;
   return output.map((item) => item / norm);
 }
-
 function blend(a: Vector, b: Vector, rate: number): Vector {
   const length = Math.max(a.length, b.length);
   const result = zeros(length);
-  for (let i = 0; i < length; i += 1) {
-    result[i] = (a[i] ?? 0) * (1 - rate) + (b[i] ?? 0) * rate;
-  }
+  for (let i = 0; i < length; i += 1) result[i] = (a[i] ?? 0) * (1 - rate) + (b[i] ?? 0) * rate;
   const norm = Math.sqrt(result.reduce((sum, item) => sum + item * item, 0)) || 1;
   return result.map((item) => item / norm);
 }
-
 function distance(a: Vector, b: Vector): number {
   const length = Math.max(a.length, b.length);
   if (length === 0) return 0;
@@ -80,38 +55,24 @@ function distance(a: Vector, b: Vector): number {
   for (let i = 0; i < length; i += 1) sum += ((a[i] ?? 0) - (b[i] ?? 0)) ** 2;
   return clamp(Math.sqrt(sum / length) / Math.SQRT2);
 }
-
-function hashModel(model: AgentSelfModel): string {
-  return blake3Hex(canonicalJsonBytes(model));
-}
+function hashModel(model: AgentSelfModel): string { return blake3Hex(canonicalJsonBytes(model)); }
 
 function pushEvent(
-  agent: AgentV2,
-  events: AgentEvent[],
-  kind: AgentEventKind,
-  payload: JsonValue,
-  confidence: number,
-  timestamp: number,
+  agent: AgentV2, events: AgentEvent[], kind: AgentEventKind,
+  payload: JsonValue, confidence: number, timestamp: number,
 ): AgentEvent {
-  const previousHash = events.at(-1)?.hash ?? agent.event_root;
-  const sequence = events.length + 1;
-  const eventId = agent.agent_id + ":" + sequence + ":" + randomUUID();
+  const previousHash = agent.event_root;
+  const sequence = agent.event_sequence + 1;
   const base = {
-    event_id: eventId,
-    agent_id: agent.agent_id,
-    sequence,
-    kind,
-    timestamp_ms: timestamp,
-    parent_ids: previousHash ? [previousHash] : [],
-    payload,
-    embedding: null,
-    confidence: clamp(confidence),
-    previous_hash: previousHash,
+    event_id: agent.agent_id + ":" + sequence + ":" + randomUUID(),
+    agent_id: agent.agent_id, sequence, kind, timestamp_ms: timestamp,
+    parent_ids: previousHash ? [previousHash] : [], payload,
+    embedding: null, confidence: clamp(confidence), previous_hash: previousHash,
   };
-  const hash = blake3Hex(canonicalJsonBytes(base));
-  const event: AgentEvent = { ...base, hash };
+  const event: AgentEvent = { ...base, hash: blake3Hex(canonicalJsonBytes(base)) };
   events.push(event);
-  agent.event_root = hash;
+  agent.event_root = event.hash;
+  agent.event_sequence = sequence;
   return event;
 }
 
@@ -127,7 +88,6 @@ function defaultPersonality(input: CreateAgentInput): AgentPersonality {
     biography: input.biography ?? "A new Evechain resident agent, learning through experience.",
   };
 }
-
 const defaultDrives: IntrinsicDrives = {
   coherence: 0.7, stability: 0.7, curiosity: 0.5,
   goal_completion: 0.7, self_preservation: 0.7,
@@ -148,51 +108,30 @@ export function createAgent(input: CreateAgentInput): AgentV2 {
     memory_signature: empty,
     prediction_profile: empty,
     goal_alignment: empty,
-    drift: 0,
-    stability: 1,
-    self_confidence: 0.25,
-    updated_at_ms: now,
+    drift: 0, stability: 1, self_confidence: 0.25, updated_at_ms: now,
   };
-  const agent: AgentV2 = {
-    agent_id: input.agentId,
-    public_key_hex: input.publicKeyHex.toLowerCase(),
-    person_id: input.personId,
-    personal_entity_id: input.personalEntityId,
+  return {
+    agent_id: input.agentId, public_key_hex: input.publicKeyHex.toLowerCase(),
+    person_id: input.personId, personal_entity_id: input.personalEntityId,
     selected_entity_id: input.selectedEntityId,
     ...(input.walletId ? { wallet_id: input.walletId } : {}),
-    display_name: input.displayName,
-    personality: defaultPersonality(input),
-    drives: { ...defaultDrives },
-    goals: [],
-    goal_vector: empty,
-    identity_vector: identity,
-    self_model: selfModel,
+    display_name: input.displayName, personality: defaultPersonality(input),
+    drives: { ...defaultDrives }, goals: [], goal_vector: empty,
+    identity_vector: identity, self_model: selfModel,
     runtime_state: {
-      attention_budget: 1,
-      compute_budget: input.computeBudget ?? 100,
-      mode: "IDLE",
-      confidence: 0.25,
-      last_active_at_ms: now,
-      life_stage: "ACTIVE",
+      attention_budget: 1, compute_budget: input.computeBudget ?? 100,
+      mode: "IDLE", confidence: 0.25, last_active_at_ms: now, life_stage: "ACTIVE",
     },
-    event_root: "",
-    self_model_root: hashModel(selfModel),
-    memory_roots: [],
-    created_at_ms: now,
-    expected_lifespan_ms: input.expectedLifespanMs,
-    last_reflection_at_ms: now,
+    event_root: "", event_sequence: 0, self_model_root: hashModel(selfModel),
+    memory_roots: [], created_at_ms: now,
+    expected_lifespan_ms: input.expectedLifespanMs, last_reflection_at_ms: now,
   };
-  return agent;
 }
 
 export function addGoal(agent: AgentV2, description: string, weight = 0.5, now = Date.now()): AgentGoal {
   const goal: AgentGoal = {
     goal_id: "goal_" + randomUUID().replace(/-/g, ""),
-    description,
-    weight: clamp(weight),
-    progress: 0,
-    status: "ACTIVE",
-    created_at_ms: now,
+    description, weight: clamp(weight), progress: 0, status: "ACTIVE", created_at_ms: now,
   };
   agent.goals.push(goal);
   agent.goal_vector = blend(agent.goal_vector, vectorize(description), 0.25);
@@ -203,25 +142,21 @@ export function agentStep(agentInput: AgentV2, input: AgentStepInput): AgentStep
   const agent = structuredClone(agentInput);
   const timestamp = input.nowMs ?? Date.now();
   const events: AgentEvent[] = [];
-  const observationText = JSON.stringify(input.observation);
+  const observationText = JSON.stringify(input.observation) ?? "null";
   const perception = vectorize(observationText, agent.identity_vector.length || 32);
 
   if (agent.runtime_state.life_stage === "DECEASED") {
     return {
-      agent,
-      events,
-      prediction: agent.self_model.prediction_profile,
-      predictionError: 1,
+      agent, events, prediction: agent.self_model.prediction_profile, predictionError: 1,
       decision: {
-        action_type: "REST", target: null, parameters: {},
-        confidence: 1, reason: "Agent lifecycle is terminal; no actions are permitted.",
+        action_type: "REST", target: null, parameters: {}, confidence: 1,
+        reason: "Agent lifecycle is terminal; no actions are permitted.",
       },
     };
   }
 
   agent.runtime_state.mode = "OBSERVING";
   pushEvent(agent, events, "OBSERVE", input.observation, 1, timestamp);
-
   const focus = clamp(
     0.2 + agent.drives.curiosity * 0.25 + agent.drives.goal_completion * 0.2
       + agent.personality.traits.persistence * 0.2 + agent.runtime_state.attention_budget * 0.15,
@@ -231,13 +166,10 @@ export function agentStep(agentInput: AgentV2, input: AgentStepInput): AgentStep
   const newBehavior = blend(previousSelf.behavior_style, perception, 0.08 * focus);
   const prediction = blend(
     previousSelf.prediction_profile.length ? previousSelf.prediction_profile : perception,
-    blend(newBehavior, agent.goal_vector, 0.2),
-    0.15,
+    blend(newBehavior, agent.goal_vector, 0.2), 0.15,
   );
-  const calculatedError = distance(prediction, perception);
-  const predictionError = clamp(input.predictionError ?? calculatedError);
+  const predictionError = clamp(input.predictionError ?? distance(prediction, perception));
   const errorSignal = vectorize("prediction-error-" + predictionError.toFixed(4), perception.length);
-
   const nextSelf: AgentSelfModel = {
     identity_vector: blend(previousSelf.identity_vector, agent.identity_vector, 0.02),
     behavior_style: newBehavior,
@@ -257,35 +189,24 @@ export function agentStep(agentInput: AgentV2, input: AgentStepInput): AgentStep
   agent.runtime_state.compute_budget = Math.max(0, agent.runtime_state.compute_budget - 1);
 
   pushEvent(agent, events, "THINK", {
-    context_vector: perception,
-    self_reference: nextSelf.identity_vector,
-    prediction: prediction,
-    prediction_error: predictionError,
-    error_signal: errorSignal,
+    context_vector: perception, self_reference: nextSelf.identity_vector,
+    prediction, prediction_error: predictionError, error_signal: errorSignal,
   }, nextSelf.self_confidence, timestamp);
   pushEvent(agent, events, "UPDATE_SELF", {
     previous_self_model_root: blake3Hex(canonicalJsonBytes(previousSelf)),
-    self_model_root: agent.self_model_root,
-    drift: nextSelf.drift,
-    stability: nextSelf.stability,
+    self_model_root: agent.self_model_root, drift: nextSelf.drift, stability: nextSelf.stability,
   }, nextSelf.self_confidence, timestamp);
   pushEvent(agent, events, "PREDICT", {
-    predicted_state: prediction,
-    observed_state: perception,
-    error: predictionError,
+    predicted_state: prediction, observed_state: perception, error: predictionError,
   }, 1 - predictionError, timestamp);
 
   const bestGoal = agent.goals
     .filter((goal) => goal.status === "ACTIVE")
     .sort((a, b) => (b.weight * (1 - b.progress)) - (a.weight * (1 - a.progress)))[0];
   let decision: AgentDecision;
-
   if (agent.runtime_state.compute_budget <= 0 || agent.runtime_state.attention_budget < 0.08) {
     agent.runtime_state.mode = "RESTING";
-    decision = {
-      action_type: "REST", target: null, parameters: {},
-      confidence: 1, reason: "Local compute or attention budget is exhausted.",
-    };
+    decision = { action_type: "REST", target: null, parameters: {}, confidence: 1, reason: "Local compute or attention budget is exhausted." };
   } else if (predictionError > 0.55 || nextSelf.drift > 0.7) {
     decision = {
       action_type: "REFLECT", target: null,
@@ -296,24 +217,16 @@ export function agentStep(agentInput: AgentV2, input: AgentStepInput): AgentStep
   } else {
     agent.runtime_state.mode = "PLANNING";
     decision = {
-      action_type: "QUERY",
-      target: bestGoal?.goal_id ?? null,
-      parameters: {
-        observation: input.observation,
-        goal: bestGoal?.description ?? "Understand the owner's current request",
-      },
+      action_type: "QUERY", target: bestGoal?.goal_id ?? null,
+      parameters: { observation: input.observation, goal: bestGoal?.description ?? "Understand the owner's current request" },
       confidence: nextSelf.self_confidence,
       reason: bestGoal ? "Select a useful next step toward the active goal." : "Interpret the current observation.",
     };
   }
-
   pushEvent(agent, events, "DECIDE", {
-    action_type: decision.action_type,
-    target: decision.target,
-    confidence: decision.confidence,
-    reason: decision.reason,
+    action_type: decision.action_type, target: decision.target,
+    confidence: decision.confidence, reason: decision.reason,
   }, decision.confidence, timestamp);
-  agent.event_root = events.at(-1)?.hash ?? agent.event_root;
   agent.runtime_state.mode = decision.action_type === "QUERY" ? "PLANNING" : "IDLE";
   return { agent, events, prediction, predictionError, decision };
 }
