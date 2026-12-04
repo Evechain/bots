@@ -162,7 +162,13 @@ export function agentStep(agentInput: AgentV2, input: AgentStepInput): AgentStep
   agent.runtime_state.compute_budget = Math.max(0, agent.runtime_state.compute_budget - 1);
   pushEvent(agent, events, "THINK", {
     context_vector: perception, self_reference: nextSelf.identity_vector,
-    prediction, prediction_error: predictionError, attention: attention.signals,
+    prediction, prediction_error: predictionError, attention: {
+      urgency: attention.signals.urgency,
+      novelty: attention.signals.novelty,
+      goalRelevance: attention.signals.goalRelevance,
+      predictionError: attention.signals.predictionError,
+      threatScore: attention.signals.threatScore,
+    },
   }, nextSelf.self_confidence, timestamp);
   pushEvent(agent, events, "UPDATE_SELF", {
     previous_self_model_root: blake3Hex(canonicalJsonBytes(previousSelf)),
