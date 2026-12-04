@@ -71,6 +71,31 @@ test("device Agent key signs the core enrollment proof", async () => {
   const signature = await key.sign(bytes);
   assert.equal(verify(null, Buffer.from(bytes), publicKey, Buffer.from(signature, "hex")), true);
 });
+test("Agent identity seeds produce distinct starting personalities and usable gender profiles", () => {
+  const first = createAgent({
+    agentId: "agt_personality_alpha", publicKeyHex: "11".repeat(32),
+    personId: "per_alpha", personalEntityId: "ent_alpha",
+    selectedEntityId: "ent_entity", displayName: "Alpha", expectedLifespanMs: 60_000, nowMs: 1,
+  });
+  const second = createAgent({
+    agentId: "agt_personality_beta", publicKeyHex: "22".repeat(32),
+    personId: "per_beta", personalEntityId: "ent_beta",
+    selectedEntityId: "ent_entity", displayName: "Beta", expectedLifespanMs: 60_000, nowMs: 1,
+  });
+  assert.notDeepEqual(first.personality.traits, second.personality.traits);
+  assert.ok(["FEMININE", "MASCULINE", "ANDROGYNOUS"].includes(first.personality.gender_presentation));
+  assert.ok(first.personality.pronouns.length > 0);
+  const explicit = createAgent({
+    agentId: "agt_personality_explicit", publicKeyHex: "33".repeat(32),
+    personId: "per_explicit", personalEntityId: "ent_explicit",
+    selectedEntityId: "ent_entity", displayName: "Explicit",
+    genderPresentation: "MASCULINE", pronouns: ["he", "him"],
+    expectedLifespanMs: 60_000, nowMs: 1,
+  });
+  assert.equal(explicit.personality.gender_presentation, "MASCULINE");
+  assert.deepEqual(explicit.personality.pronouns, ["he", "him"]);
+});
+
 test("Agent v2 updates a self-model and emits a verifiable event chain", () => {
   const agent = makeAgent();
   addGoal(agent, "Help the owner organize important tasks", 0.8, 1_001);
