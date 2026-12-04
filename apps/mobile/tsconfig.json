@@ -16,11 +16,12 @@
     "app/**/*.ts",
     "app/**/*.tsx",
     "src/**/*.ts",
-    "../../packages/**/*.ts",
     "expo-env.d.ts"
   ],
   "exclude": [
     "node_modules",
-    "../../node_modules"
+    "../../node_modules",
+    "../../packages/network/src/signers.ts",
+    "../../packages/storage/src/vault.ts"
   ]
 }
