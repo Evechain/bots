@@ -4,7 +4,7 @@ import {
   normalizePhoneNumber,
   normalizeHttpUrl,
   normalizeReminderSeconds,
-} from "../apps/mobile/src/services/safe-input";
+} from "../apps/mobile/src/services/safe-input.js";
 
 test("phone handoff accepts international numbers and rejects unsafe values", () => {
   assert.equal(normalizePhoneNumber("+1 (415) 555-0134"), "+14155550134");

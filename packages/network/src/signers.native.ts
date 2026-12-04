@@ -4,8 +4,8 @@ import { sha512 } from "@noble/hashes/sha2.js";
 import { canonicalJsonBytes } from "../../shared/src/canonical.js";
 import type { NetworkSigner } from "../../shared/src/types.js";
 
-ed25519.hashes.sha512 = sha512;
-ed25519.hashes.sha512Async = async (message: Uint8Array) => sha512(message);
+ed25519.hashes.sha512 = (message) => Uint8Array.from(sha512(message));
+ed25519.hashes.sha512Async = async (message) => Uint8Array.from(sha512(message));
 
 export interface DeviceKeypair extends NetworkSigner { private_key_hex: string }
 export interface NonceProvider {
