@@ -1,6 +1,5 @@
-import type {
-  EntityManifest, EntityRecord, EntityScopeKind, LedgerEvent,
-} from "../../shared/src/types.js";
+import type { EntityManifest, EntityRecord, EntityScopeKind, LedgerEvent } from "../../shared/src/types.js";
+import { verifyLedgerEvent } from "../../shared/src/canonical.js";
 import { EvechainClient } from "./client.js";
 
 export const EntityMetadataKeys = {
@@ -9,7 +8,6 @@ export const EntityMetadataKeys = {
   ghost: "bots.ghost", provider: "bots.model.provider", model: "bots.model.id",
   profile: "bots.model.profile", policy: "bots.agent_policy", schema: "bots.schema",
 } as const;
-
 function entityFromEvent(event: LedgerEvent): EntityRecord | null {
   const payload = event.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
@@ -19,17 +17,15 @@ function entityFromEvent(event: LedgerEvent): EntityRecord | null {
   if (typeof record.entity_id !== "string" || !record.metadata) return null;
   return record;
 }
-
 export function latestEntityRecords(events: LedgerEvent[]): Map<string, EntityRecord> {
   const records = new Map<string, EntityRecord>();
   for (const event of [...events].sort((a, b) => a.sequence - b.sequence)) {
-    if (!event.operation.startsWith("WEB4_ENTITY_")) continue;
+    if (!verifyLedgerEvent(event) || !event.operation.startsWith("WEB4_ENTITY_")) continue;
     const record = entityFromEvent(event);
     if (record) records.set(record.entity_id, record);
   }
   return records;
 }
-
 export function toEntityManifest(entity: EntityRecord): EntityManifest | null {
   const metadata = entity.metadata ?? {};
   if (metadata[EntityMetadataKeys.visibility] !== "PUBLIC" || entity.status !== "ACTIVE") return null;
@@ -38,13 +34,10 @@ export function toEntityManifest(entity: EntityRecord): EntityManifest | null {
   if (!provider || !modelId) return null;
   const requestedScope = (metadata[EntityMetadataKeys.scope] ?? "NETWORK").toUpperCase();
   const kinds: EntityScopeKind[] = ["NETWORK", "SPACE", "REGION", "GHOST"];
-  const scopeKind = kinds.includes(requestedScope as EntityScopeKind)
-    ? requestedScope as EntityScopeKind : "NETWORK";
+  const scopeKind = kinds.includes(requestedScope as EntityScopeKind) ? requestedScope as EntityScopeKind : "NETWORK";
   const ghost = metadata[EntityMetadataKeys.ghost] === "true" || scopeKind === "GHOST";
   return {
-    schema: 1,
-    entity,
-    directory_visibility: "PUBLIC",
+    schema: 1, entity, directory_visibility: "PUBLIC",
     scope: {
       kind: ghost ? "GHOST" : scopeKind,
       ...(metadata[EntityMetadataKeys.space] ? { space_id: metadata[EntityMetadataKeys.space] } : {}),
@@ -58,10 +51,8 @@ export function toEntityManifest(entity: EntityRecord): EntityManifest | null {
     policy_profile: metadata[EntityMetadataKeys.policy] ?? "default-v1",
   };
 }
-
 export class EntityDirectory {
   constructor(private readonly network: EvechainClient) {}
-
   async listPublicEntities(options: {
     scope?: EntityScopeKind; spaceId?: string; regionId?: string; maxEvents?: number;
   } = {}): Promise<EntityManifest[]> {
@@ -77,7 +68,6 @@ export class EntityDirectory {
     }
     return manifests.sort((a, b) => a.entity.name.localeCompare(b.entity.name));
   }
-
   async getEntity(entityId: string): Promise<EntityRecord | null> {
     const events = await this.network.allLedgerEvents(1000);
     return latestEntityRecords(events).get(entityId) ?? null;

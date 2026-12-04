@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { blake3Hex, canonicalJsonBytes } from "../../shared/src/canonical.js";
+import { blake3Hex, canonicalJsonBytes, verifyLedgerEvent } from "../../shared/src/canonical.js";
 import type { AgentEvent, AgentEventKind, JsonValue, LedgerEvent } from "../../shared/src/types.js";
 import type { JsonVault } from "./vault.js";
 export interface SemanticSummary {
@@ -23,28 +23,22 @@ function calculateEventHash(event: AgentEvent): string {
   return blake3Hex(canonicalJsonBytes(base));
 }
 function objectValue(value: JsonValue): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 function referencesAgent(event: LedgerEvent, agentId: string, publicKey: string): boolean {
   if (event.actor_pubkey.toLowerCase() === publicKey.toLowerCase()) return true;
   const data = objectValue(event.payload);
-  const direct = typeof data.agent_id === "string" && data.agent_id === agentId;
   const agent = objectValue((data.agent ?? null) as JsonValue);
   const assignment = objectValue((data.assignment ?? null) as JsonValue);
   const grant = objectValue((data.grant ?? null) as JsonValue);
   const subject = objectValue((grant.subject ?? data.subject ?? null) as JsonValue);
-  return direct
-    || agent.agent_id === agentId
-    || assignment.agent_id === agentId
+  return data.agent_id === agentId || agent.agent_id === agentId || assignment.agent_id === agentId
     || (subject.kind === "AGENT" && subject.id === agentId);
 }
 export class DeviceMemoryStore {
   constructor(private readonly vault: JsonVault, private readonly agentId: string) {}
   private key(): string { return "agent-memory:" + this.agentId; }
-  private async all(): Promise<Record<string, unknown>> {
-    return this.vault.load<Record<string, unknown>>({});
-  }
+  private async all(): Promise<Record<string, unknown>> { return this.vault.load<Record<string, unknown>>({}); }
   async snapshot(): Promise<AgentMemorySnapshot> {
     const all = await this.all();
     return (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId);
@@ -62,22 +56,17 @@ export class DeviceMemoryStore {
     await this.appendExisting(event);
     return event;
   }
-  /** Validates an entire event batch then commits it with one encrypted-vault write. */
   async appendBatch(events: AgentEvent[]): Promise<void> {
     if (events.length === 0) return;
     const all = await this.all();
-    const state = structuredClone(
-      (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId),
-    );
+    const state = structuredClone((all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId));
     for (const event of events) {
       if (event.agent_id !== this.agentId) throw new Error("Event belongs to a different Agent");
       if (calculateEventHash(event) !== event.hash) throw new Error("Agent event hash is invalid");
       if (event.sequence !== state.next_sequence) throw new Error("Agent event sequence does not match the local journal");
       if (event.previous_hash !== state.last_known_root) throw new Error("Agent event parent does not match the local journal root");
       const expectedParents = state.last_known_root ? [state.last_known_root] : [];
-      if (JSON.stringify(event.parent_ids) !== JSON.stringify(expectedParents)) {
-        throw new Error("Agent event parent links do not match the local journal root");
-      }
+      if (JSON.stringify(event.parent_ids) !== JSON.stringify(expectedParents)) throw new Error("Agent event parent links do not match the local journal root");
       state.events.push(event);
       state.last_known_root = event.hash;
       state.next_sequence += 1;
@@ -94,9 +83,7 @@ export class DeviceMemoryStore {
     const keepRecent = options.keepRecent ?? 128;
     if (!Number.isInteger(keepRecent) || keepRecent < 0) throw new RangeError("keepRecent must be non-negative");
     const all = await this.all();
-    const state = structuredClone(
-      (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId),
-    );
+    const state = structuredClone((all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId));
     if (state.events.length <= keepRecent) return state;
     const removedCount = state.events.length - keepRecent;
     const removed = state.events.slice(0, removedCount);
@@ -124,20 +111,12 @@ export class DeviceMemoryStore {
     await this.vault.save(all);
     return state;
   }
-
-  /**
-   * Removes private local event detail but keeps the latest chain root and sequence as an
-   * anchor. Resets the network cursor so a later full ledger scan can rebuild committed facts.
-   */
   async erasePrivateMemory(anchor: { eventRoot: string; eventSequence: number }): Promise<AgentMemorySnapshot> {
     const all = await this.all();
-    const state = structuredClone(
-      (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId),
-    );
-    if (
-      state.last_known_root !== anchor.eventRoot
-      || state.next_sequence !== anchor.eventSequence + 1
-    ) throw new Error("Cannot erase memory: supplied Agent profile does not match the local event journal");
+    const state = structuredClone((all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId));
+    if (state.last_known_root !== anchor.eventRoot || state.next_sequence !== anchor.eventSequence + 1) {
+      throw new Error("Cannot erase memory: supplied Agent profile does not match the local event journal");
+    }
     state.events = [];
     state.semantic_summaries = [];
     state.network_history_cursor = 0;
@@ -145,17 +124,14 @@ export class DeviceMemoryStore {
     await this.vault.save(all);
     return state;
   }
-
-  /**
-   * Reconstructs committed events related to this Agent from a complete ledger scan.
-   * The caller must pass all pages, not a partial page, so the cursor remains safe.
-   */
+  /** Pass a complete paginated ledger scan so the monotonically increasing cursor is safe. */
   async restoreCommittedNetworkFacts(ledgerEvents: LedgerEvent[], agentPublicKey: string): Promise<number> {
     const all = await this.all();
-    const state = structuredClone(
-      (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId),
-    );
+    const state = structuredClone((all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId));
     const ordered = [...ledgerEvents].sort((a, b) => a.sequence - b.sequence);
+    for (const event of ordered) {
+      if (!verifyLedgerEvent(event)) throw new Error("Cannot rebuild Agent memory from an invalid Evechain ledger event");
+    }
     const maxSequence = ordered.at(-1)?.sequence ?? state.network_history_cursor;
     const relevant = ordered.filter((event) =>
       event.sequence > state.network_history_cursor && referencesAgent(event, this.agentId, agentPublicKey)
@@ -166,23 +142,15 @@ export class DeviceMemoryStore {
       const sequence = state.next_sequence + newEvents.length;
       const base = {
         event_id: this.agentId + ":network:" + source.sequence + ":" + source.event_hash,
-        agent_id: this.agentId,
-        sequence,
-        kind: "NETWORK_EVENT_REFERENCE" as const,
-        timestamp_ms: source.timestamp_ms,
-        parent_ids: previous ? [previous] : [],
+        agent_id: this.agentId, sequence, kind: "NETWORK_EVENT_REFERENCE" as const,
+        timestamp_ms: source.timestamp_ms, parent_ids: previous ? [previous] : [],
         payload: {
-          source_event_id: source.event_id,
-          source_event_hash: source.event_hash,
-          source_sequence: source.sequence,
-          operation: source.operation,
-          entity_kind: source.entity_kind,
-          entity_id: source.entity_id,
+          source_event_id: source.event_id, source_event_hash: source.event_hash,
+          source_sequence: source.sequence, operation: source.operation,
+          entity_kind: source.entity_kind, entity_id: source.entity_id,
           source_payload: source.payload,
         },
-        embedding: null,
-        confidence: 1,
-        previous_hash: previous,
+        embedding: null, confidence: 1, previous_hash: previous,
       };
       newEvents.push({ ...base, hash: blake3Hex(canonicalJsonBytes(base)) });
     }

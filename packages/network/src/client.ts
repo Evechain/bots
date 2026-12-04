@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { blake3Hex, canonicalJsonBytes } from "../../shared/src/canonical.js";
-import type {
-  CapabilityGrant, LedgerEvent, LedgerEventPage, NetworkInfo, NetworkSigner, PrincipalRef,
-} from "../../shared/src/types.js";
+import { blake3Hex, canonicalJsonBytes, verifyLedgerEvent } from "../../shared/src/canonical.js";
+import type { CapabilityGrant, LedgerEvent, LedgerEventPage, NetworkInfo, NetworkSigner, PrincipalRef } from "../../shared/src/types.js";
 import type { NonceProvider } from "./signers.js";
 export const SUPPORTED_PROTOCOL_VERSION = "vector-network/2.0.0";
 export type NetworkOperation = { op: string; payload: Record<string, unknown> };
@@ -91,10 +89,7 @@ export class EvechainClient {
     const normalized: CapabilityGrant = {
       ...grant,
       rights: [...new Set(grant.rights)].sort((a, b) => order[a] - order[b]),
-      constraints: {
-        ...grant.constraints,
-        allowed_operations: [...new Set(grant.constraints.allowed_operations)].sort(),
-      },
+      constraints: { ...grant.constraints, allowed_operations: [...new Set(grant.constraints.allowed_operations)].sort() },
     };
     return this.submitOperation({ op: "GrantCapability", payload: { grant: normalized } }, signer);
   }
@@ -123,7 +118,11 @@ export class EvechainClient {
       if (page.next_offset <= offset) throw new Error("Core returned a non-advancing pagination cursor");
       offset = page.next_offset;
     }
-    return events.sort((a, b) => a.sequence - b.sequence);
+    events.sort((a, b) => a.sequence - b.sequence);
+    for (const event of events) {
+      if (!verifyLedgerEvent(event)) throw new Error("Core returned a ledger event with an invalid event or payload hash");
+    }
+    return events;
   }
   private async signedWeb4Read(resourceEntityId: string, signer: NetworkSigner): Promise<Web4ReadRequest> {
     const info = await this.networkInfo();
@@ -141,16 +140,14 @@ export class EvechainClient {
   }
   async readEntity(entityId: string, signer: NetworkSigner): Promise<Record<string, unknown>> {
     const authorization = await this.signedWeb4Read(entityId, signer);
-    return this.request<Record<string, unknown>>(
-      "/v1/web4/read/entities/" + encodeURIComponent(entityId),
-      { method: "POST", body: JSON.stringify(authorization) },
-    );
+    return this.request<Record<string, unknown>>("/v1/web4/read/entities/" + encodeURIComponent(entityId), {
+      method: "POST", body: JSON.stringify(authorization),
+    });
   }
   async readPerson(personId: string, personalEntityId: string, signer: NetworkSigner): Promise<Record<string, unknown>> {
     const authorization = await this.signedWeb4Read(personalEntityId, signer);
-    return this.request<Record<string, unknown>>(
-      "/v1/web4/read/persons/" + encodeURIComponent(personId),
-      { method: "POST", body: JSON.stringify(authorization) },
-    );
+    return this.request<Record<string, unknown>>("/v1/web4/read/persons/" + encodeURIComponent(personId), {
+      method: "POST", body: JSON.stringify(authorization),
+    });
   }
 }

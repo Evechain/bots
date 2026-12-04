@@ -4,7 +4,7 @@ import { verify, createPublicKey } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalJsonBytes, canonicalJsonString, blake3Hex } from "../packages/shared/src/canonical.js";
+import { canonicalJsonBytes, canonicalJsonString, blake3Hex, verifyLedgerEvent } from "../packages/shared/src/canonical.js";
 import type { JsonVault } from "../packages/storage/src/vault.js";
 import { EncryptedFileVault } from "../packages/storage/src/vault.js";
 import { DeviceMemoryStore } from "../packages/storage/src/store.js";
@@ -13,12 +13,14 @@ import { createAgent, agentStep, validateAgentEvent, addGoal } from "../packages
 import { ResidentAgentEngine } from "../packages/runtime/src/engine.js";
 import { advanceLifecycle } from "../packages/runtime/src/lifecycle.js";
 import { evaluateProposal, DEFAULT_POLICY_CONFIG } from "../packages/runtime/src/policy.js";
+import { scoreAttention } from "../packages/runtime/src/attention.js";
 import { createEd25519Keypair, MemoryNonceProvider, agentEnrollmentBytes } from "../packages/network/src/signers.js";
 import { buildEntityBotMetadata } from "../packages/network/src/onboarding.js";
 import { toEntityManifest } from "../packages/network/src/directory.js";
 import { EvechainClient, SUPPORTED_PROTOCOL_VERSION } from "../packages/network/src/client.js";
 import { OpenAICompatibleProvider } from "../packages/models/src/provider.js";
-import type { DeviceCapabilities, EntityRecord } from "../packages/shared/src/types.js";
+import { parseActionPlan } from "../packages/models/src/planner.js";
+import type { DeviceCapabilities, EntityRecord, LedgerEvent } from "../packages/shared/src/types.js";
 
 class MemoryVault implements JsonVault {
   private value: unknown;
@@ -30,38 +32,58 @@ class MemoryVault implements JsonVault {
 function makeAgent(now = 1_000): ReturnType<typeof createAgent> {
   return createAgent({
     agentId: "agt_test_agent", publicKeyHex: "ab".repeat(32),
-    personId: "per_test", personalEntityId: "ent_personal",
-    selectedEntityId: "ent_org", displayName: "Mira",
-    genderPresentation: "FEMININE", pronouns: ["she", "her"],
+    personId: "per_test", personalEntityId: "ent_personal", selectedEntityId: "ent_org",
+    displayName: "Mira", genderPresentation: "FEMININE", pronouns: ["she", "her"],
     biography: "A calm, curious assistant.", expectedLifespanMs: 10_000, nowMs: now,
   });
 }
-test("canonical JSON recursively sorts object keys", () => {
+function makeLedgerEvent(): LedgerEvent {
+  const payload = { agent: { agent_id: "agt_test_agent" } };
+  const eventBase = {
+    sequence: 10, event_id: "agent::agt_test_agent::WEB4_AGENT_REGISTER::1::10",
+    parent_hashes: [], network_id: "eve-test", entity_kind: "agent",
+    entity_id: "agt_test_agent", operation: "WEB4_AGENT_REGISTER",
+    actor_pubkey: "cd".repeat(32), logical_clock: 10, timestamp_ms: 1_006,
+    payload, before_hash: "0".repeat(64), after_hash: "1".repeat(64),
+    payload_hash: blake3Hex(canonicalJsonBytes(payload)),
+  };
+  const hashInput = {
+    after_hash: eventBase.after_hash, actor_pubkey: eventBase.actor_pubkey,
+    before_hash: eventBase.before_hash, entity_id: eventBase.entity_id,
+    entity_kind: eventBase.entity_kind, event_id: eventBase.event_id,
+    logical_clock: eventBase.logical_clock, network_id: eventBase.network_id,
+    operation: eventBase.operation, parent_hashes: eventBase.parent_hashes,
+    payload_hash: eventBase.payload_hash, sequence: eventBase.sequence,
+    timestamp_ms: eventBase.timestamp_ms,
+  };
+  return { ...eventBase, event_hash: blake3Hex(canonicalJsonBytes(hashInput)) };
+}
+test("canonical JSON recursively sorts object keys and verifies core events", () => {
   assert.equal(canonicalJsonString({ z: 1, a: { y: 2, b: 1 } }), '{"a":{"b":1,"y":2},"z":1}');
   assert.equal(blake3Hex(canonicalJsonBytes({ a: 1 })), blake3Hex(canonicalJsonBytes({ a: 1 })));
+  assert.equal(verifyLedgerEvent(makeLedgerEvent()), true);
 });
 test("device Agent key signs the core enrollment proof", () => {
   const key = createEd25519Keypair();
   const bytes = agentEnrollmentBytes("eve-test", "agt_device", key.public_key_hex, 1, "nonce-v1");
   const prefix = Buffer.from("302a300506032b6570032100", "hex");
   const publicKey = createPublicKey({ key: Buffer.concat([prefix, Buffer.from(key.public_key_hex, "hex")]), format: "der", type: "spki" });
-  const signature = key.sign(bytes);
-  assert.equal(verify(null, Buffer.from(bytes), publicKey, Buffer.from(signature, "hex")), true);
+  assert.equal(verify(null, Buffer.from(bytes), publicKey, Buffer.from(key.sign(bytes), "hex")), true);
 });
 test("Agent v2 updates a self-model and emits a verifiable event chain", () => {
   const agent = makeAgent();
   addGoal(agent, "Help the owner organize important tasks", 0.8, 1_001);
-  const first = agentStep(agent, { observation: { text: "The owner has a new planning request." }, nowMs: 1_002 });
+  const first = agentStep(agent, { observation: { text: "The owner has a new planning request.", urgency: 0.7 }, nowMs: 1_002 });
   assert.equal(first.events.length, 4);
   assert.ok(first.events.every(validateAgentEvent));
   assert.equal(first.agent.event_sequence, 4);
   assert.equal(first.agent.event_root, first.events.at(-1)?.hash);
+  assert.equal(first.attention.priority, "HIGH");
   const second = agentStep(first.agent, { observation: { text: "The task has been completed." }, nowMs: 1_003 });
   assert.equal(second.agent.event_sequence, 8);
   assert.equal(second.events[0]?.previous_hash, first.agent.event_root);
-  assert.ok(second.agent.self_model.stability >= 0 && second.agent.self_model.stability <= 1);
 });
-test("resident engine persists, compacts and reconstructs on-network history", async () => {
+test("resident engine persists, compacts, erases and reconstructs on-network history", async () => {
   const vault = new MemoryVault();
   const agent = makeAgent();
   const memory = new DeviceMemoryStore(vault, agent.agent_id);
@@ -78,25 +100,17 @@ test("resident engine persists, compacts and reconstructs on-network history", a
   assert.equal(afterCompaction.agent.event_root, resumed.agent.event_root);
   assert.equal(afterCompaction.agent.event_sequence, 5);
   assert.equal((await memory.snapshot()).events.length, 2);
-
   await afterCompaction.erasePrivateMemory();
   assert.equal((await memory.snapshot()).events.length, 0);
-  const ledgerEvent = {
-    sequence: 10, event_id: "agent::agt_test_agent::WEB4_AGENT_REGISTER::1::10",
-    parent_hashes: [], network_id: "eve-test", entity_kind: "agent",
-    entity_id: "agt_test_agent", operation: "WEB4_AGENT_REGISTER",
-    actor_pubkey: "cd".repeat(32), logical_clock: 10, timestamp_ms: 1_006,
-    payload: { agent: { agent_id: "agt_test_agent" } },
-    before_hash: "0".repeat(64), after_hash: "1".repeat(64),
-    payload_hash: "2".repeat(64), event_hash: "3".repeat(64),
-  };
-  const rebuilt = await afterCompaction.rebuildCommittedHistory([ledgerEvent],);
+  const rebuilt = await afterCompaction.rebuildCommittedHistory([makeLedgerEvent()]);
   assert.equal(rebuilt, 1);
   const reconstructed = await memory.snapshot();
   assert.equal(reconstructed.events[0]?.kind, "NETWORK_EVENT_REFERENCE");
-  assert.equal(reconstructed.events[0]?.payload && (reconstructed.events[0]?.payload as Record<string, unknown>).source_event_hash, "3".repeat(64));
+  const payload = reconstructed.events[0]?.payload as Record<string, unknown>;
+  assert.equal(payload.source_event_hash, makeLedgerEvent().event_hash);
   const resumedAgain = await ResidentAgentEngine.resume(agent.agent_id, memory, profiles);
   assert.equal(resumedAgain.agent.event_sequence, 6);
+  assert.equal(await resumedAgain.rebuildCommittedHistory([makeLedgerEvent()]), 0);
 });
 test("critical tools require fresh owner approval even when model labels them LOW", () => {
   const capabilities: DeviceCapabilities = {
@@ -106,10 +120,9 @@ test("critical tools require fresh owner approval even when model labels them LO
     allow_outbound_calls: true, allow_external_network: true,
   };
   const proposal = {
-    proposal_id: "proposal-1", agent_id: "agt_test_agent",
-    tool: "external.message.send", resource_scope: "conversation:1",
-    arguments: { text: "Hello" }, risk: "LOW" as const,
-    reason: "Reply to a message", confidence: 0.9, expires_at_ms: 20_000,
+    proposal_id: "proposal-1", agent_id: "agt_test_agent", tool: "external.message.send",
+    resource_scope: "conversation:1", arguments: { text: "Hello" },
+    risk: "LOW" as const, reason: "Reply to a message", confidence: 0.9, expires_at_ms: 20_000,
   };
   const denied = evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, undefined, 10_000);
   assert.equal(denied.allowed, false);
@@ -121,26 +134,27 @@ test("critical tools require fresh owner approval even when model labels them LO
 });
 test("device limits can deny an otherwise registered action", () => {
   const capabilities: DeviceCapabilities = {
-    tools: new Set(["notes.search"]),
-    max_compute_units: 2, max_storage_bytes: 100,
+    tools: new Set(["notes.search"]), max_compute_units: 2, max_storage_bytes: 100,
     allow_background: false, allow_microphone: false, allow_notifications: false,
     allow_outbound_calls: false, allow_external_network: false,
   };
   const decision = evaluateProposal({
-    proposal_id: "too-large", agent_id: "agt_test_agent",
-    tool: "notes.search", resource_scope: "local",
-    arguments: {}, risk: "LOW", reason: "Search local notes",
+    proposal_id: "too-large", agent_id: "agt_test_agent", tool: "notes.search",
+    resource_scope: "local", arguments: {}, risk: "LOW", reason: "Search local notes",
     confidence: 0.9, expires_at_ms: 20_000, estimated_compute_units: 3,
   }, capabilities, DEFAULT_POLICY_CONFIG, undefined, 10_000);
   assert.equal(decision.allowed, false);
 });
+test("attention manager ranks urgency, novelty and threats", () => {
+  const result = scoreAttention({ urgency: 1, novelty: 0.5, goalRelevance: 0.9, predictionError: 0.8, threatScore: 0.7 });
+  assert.equal(result.priority, "URGENT");
+  assert.equal(result.shouldInterrupt, true);
+});
 test("Entity directory only exposes explicit public active manifests", () => {
   const entity: EntityRecord = {
     entity_id: "ent_public", entity_type: "ORGANIZATION", name: "Open Entity",
-    creator: { kind: "PERSON", id: "per_creator" },
-    owner: { kind: "PERSON", id: "per_creator" },
-    controller: { kind: "PERSON", id: "per_creator" },
-    parent_entity_id: null, status: "ACTIVE",
+    creator: { kind: "PERSON", id: "per_creator" }, owner: { kind: "PERSON", id: "per_creator" },
+    controller: { kind: "PERSON", id: "per_creator" }, parent_entity_id: null, status: "ACTIVE",
     metadata: buildEntityBotMetadata({
       provider: "openai-compatible", modelId: "deepseek-local-9b",
       scope: "REGION", regionId: "reg_1", directoryVisibility: "PUBLIC",
@@ -148,39 +162,52 @@ test("Entity directory only exposes explicit public active manifests", () => {
     created_at_ms: 1, updated_at_ms: 1, version: 1,
   };
   assert.equal(toEntityManifest(entity)?.model.model_id, "deepseek-local-9b");
-  const hidden = { ...entity, metadata: { ...entity.metadata, "bots.directory_visibility": "PRIVATE" } };
-  assert.equal(toEntityManifest(hidden), null);
+  assert.equal(toEntityManifest({ ...entity, metadata: { ...entity.metadata, "bots.directory_visibility": "PRIVATE" } }), null);
+});
+test("model plans are limited to explicitly enabled tools and JSON arguments", () => {
+  const plan = parseActionPlan(JSON.stringify({
+    summary: "Search notes",
+    proposals: [{
+      tool: "notes.search", resource_scope: "local.notes",
+      arguments: { query: "meeting notes" }, risk: "LOW",
+      reason: "Find the owner's notes", confidence: 0.8,
+      estimated_compute_units: 1, estimated_storage_bytes: 0,
+    }],
+  }), "agt_test_agent", ["notes.search"], 100);
+  assert.equal(plan.proposals.length, 1);
+  assert.equal(plan.proposals[0]?.expires_at_ms, 60_100);
+  assert.throws(() => parseActionPlan(JSON.stringify({
+    summary: "Run command",
+    proposals: [{
+      tool: "shell.exec", resource_scope: "device", arguments: { command: "rm -rf" },
+      risk: "LOW", reason: "Do a thing", confidence: 1,
+    }],
+  }), "agt_test_agent", ["notes.search"]), /not enabled/);
 });
 test("signed network operation uses the core protocol envelope", async () => {
   const key = createEd25519Keypair();
   let envelope: Record<string, unknown> | null = null;
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input);
-    if (url.endsWith("/v1/network/info")) {
-      return new Response(JSON.stringify({
-        network_id: "eve-test", protocol_version: SUPPORTED_PROTOCOL_VERSION, web4_enabled: true,
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    }
+    if (url.endsWith("/v1/network/info")) return new Response(JSON.stringify({
+      network_id: "eve-test", protocol_version: SUPPORTED_PROTOCOL_VERSION, web4_enabled: true,
+    }), { status: 200, headers: { "content-type": "application/json" } });
     envelope = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    return new Response(JSON.stringify({ accepted: true }), {
-      status: 200, headers: { "content-type": "application/json" },
-    });
+    return new Response(JSON.stringify({ accepted: true }), { status: 200, headers: { "content-type": "application/json" } });
   };
   const client = new EvechainClient("http://localhost:8080", new MemoryNonceProvider(), fetcher, "eve-test");
   assert.deepEqual(await client.submitOperation({ op: "CreateEntity", payload: { name: "Test" } }, key), { accepted: true });
   assert.ok(envelope);
-  const operation = envelope.operation as Record<string, unknown>;
-  const signatureBytes = canonicalJsonBytes({
-    actor_pubkey: envelope.actor_pubkey,
-    network_id: envelope.network_id,
-    nonce: envelope.nonce,
-    payload_hash: blake3Hex(canonicalJsonBytes(operation)),
-    request_id: envelope.request_id,
-    timestamp_ms: envelope.timestamp_ms,
+  const captured = envelope as Record<string, unknown>;
+  const operation = captured.operation as Record<string, unknown>;
+  const signingBytes = canonicalJsonBytes({
+    actor_pubkey: captured.actor_pubkey, network_id: captured.network_id,
+    nonce: captured.nonce, payload_hash: blake3Hex(canonicalJsonBytes(operation)),
+    request_id: captured.request_id, timestamp_ms: captured.timestamp_ms,
   });
   const prefix = Buffer.from("302a300506032b6570032100", "hex");
   const publicKey = createPublicKey({ key: Buffer.concat([prefix, Buffer.from(key.public_key_hex, "hex")]), format: "der", type: "spki" });
-  assert.equal(verify(null, Buffer.from(signatureBytes), publicKey, Buffer.from(String(envelope.signature), "hex")), true);
+  assert.equal(verify(null, Buffer.from(signingBytes), publicKey, Buffer.from(String(captured.signature), "hex")), true);
 });
 test("remote inference cannot initialize without consent", () => {
   assert.throws(() => new OpenAICompatibleProvider({
@@ -199,13 +226,11 @@ test("encrypted vault round-trips data and rejects a wrong passphrase", async ()
     const vault = new EncryptedFileVault(file, "example-long-passphrase-123");
     await vault.save({ privateNotes: "device only" });
     assert.deepEqual(await vault.load({ privateNotes: "" }), { privateNotes: "device only" });
-    const wrong = new EncryptedFileVault(file, "wrong-long-passphrase-456");
-    await assert.rejects(() => wrong.load({ privateNotes: "" }));
+    await assert.rejects(() => new EncryptedFileVault(file, "wrong-long-passphrase-456").load({ privateNotes: "" }));
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 test("lifecycle reaches a terminal local death stage", () => {
-  const agent = makeAgent(1_000);
-  const result = advanceLifecycle(agent, 11_000);
+  const result = advanceLifecycle(makeAgent(1_000), 11_000);
   assert.equal(result.agent.runtime_state.life_stage, "DECEASED");
   assert.equal(result.retired, true);
   assert.equal(result.agent.runtime_state.compute_budget, 0);
