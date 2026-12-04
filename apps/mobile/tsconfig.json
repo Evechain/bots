@@ -5,13 +5,22 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "moduleResolution": "bundler",
-    "moduleSuffixes": [".native", ".ios", ".android", ""],
-    "baseUrl": ".",
-    "paths": { "@/*": ["./src/*"] }
+    "moduleSuffixes": [
+      ".native",
+      ".ios",
+      ".android",
+      ""
+    ]
   },
   "include": [
-    "app/**/*.ts", "app/**/*.tsx", "src/**/*.ts",
-    "../../packages/**/*.ts", "expo-env.d.ts"
+    "app/**/*.ts",
+    "app/**/*.tsx",
+    "src/**/*.ts",
+    "../../packages/**/*.ts",
+    "expo-env.d.ts"
   ],
-  "exclude": ["node_modules", "../../node_modules"]
+  "exclude": [
+    "node_modules",
+    "../../node_modules"
+  ]
 }
