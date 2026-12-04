@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import type { JsonVault } from "../storage/mobile-vault";
+import type { JsonVault } from "../../../../packages/storage/src/vault-types";
 
 export interface MobileSettings {
   apiUrl: string;
