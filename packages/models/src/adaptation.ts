@@ -27,9 +27,13 @@ function bounded(text: string, limit: number): string {
 export function buildAgentMessages(
   agent: AgentV2,
   context: AdaptationContext,
+  inferenceBoundary: "LOCAL" | "REMOTE" = "REMOTE",
 ): ModelMessage[] {
-  if (!context.remoteInferenceConsent && context.entityKnowledge.some((item) => item.source === "LOCAL_MEMORY")) {
-    throw new Error("Local memory cannot be sent to a remote inference provider without explicit consent");
+  const hasPrivateLocalContext = context.relevantMemory.length > 0
+    || context.recentEvents.length > 0
+    || context.entityKnowledge.some((item) => item.source === "LOCAL_MEMORY");
+  if (inferenceBoundary === "REMOTE" && hasPrivateLocalContext && !context.remoteInferenceConsent) {
+    throw new Error("Private local memory cannot be sent to a remote inference provider without explicit consent");
   }
 
   const profile = agent.personality;
