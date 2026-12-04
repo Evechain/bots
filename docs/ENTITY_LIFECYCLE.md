@@ -50,6 +50,7 @@ const provisioned = await provisionEntityAgentForDevice({
   selectedEntity: selected,
   participant: { personId, personalEntityId, participantSigner },
   entityControllerSigner,
+  deviceKeyStore: keyStore,
   profile: {
     displayName: "Mira",
     genderPresentation: "FEMININE",
@@ -61,8 +62,8 @@ const provisioned = await provisionEntityAgentForDevice({
   }
 });
 
-// Store provisioned.privateKeyHex immediately in the encrypted local vault.
-// Never send it to the Entity controller, inference provider or Evechain.
+// The private key was persisted by deviceKeyStore before network registration began.
+// Load it only from the encrypted local vault when the resident agent starts.
 ~~~
 
 If the participant is not the Entity controller, they cannot register or enroll an Agent controlled by that Entity. The Entity controller must provision it. The participant independently grants that Agent limited access to their own Personal Entity.
@@ -73,9 +74,12 @@ Create the local profile from the provisioned device key. Store the key, profile
 
 ~~~ts
 import { createAgent, ResidentAgentEngine } from "../packages/runtime/src/index.js";
-import { EncryptedFileVault, DeviceAgentRepository, DeviceMemoryStore } from "../packages/storage/src/index.js";
+import {
+  EncryptedFileVault, DeviceAgentRepository, DeviceAgentKeyRepository, DeviceMemoryStore
+} from "../packages/storage/src/index.js";
 
 const vault = new EncryptedFileVault("./private-data/agent-vault.evb", unlockSecret);
+const keyStore = new DeviceAgentKeyRepository(vault);
 const profileStore = new DeviceAgentRepository(vault);
 const memoryStore = new DeviceMemoryStore(vault, provisioned.agentId);
 const agent = createAgent({
