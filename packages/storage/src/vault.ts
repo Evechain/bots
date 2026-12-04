@@ -12,10 +12,8 @@ interface VaultEnvelope {
   ciphertext: string;
 }
 
-export interface JsonVault {
-  load<T>(fallback: T): Promise<T>;
-  save<T>(value: T): Promise<void>;
-}
+import type { JsonVault } from "./vault-types.js";
+export type { JsonVault } from "./vault-types.js";
 
 /** A small encrypted file vault for Node-capable hosts. Mobile apps should use OS keychain/keystore adapters. */
 export class EncryptedFileVault implements JsonVault {

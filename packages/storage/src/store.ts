@@ -1,6 +1,6 @@
 import { blake3Hex, canonicalJsonBytes, verifyLedgerEvent, createId } from "../../shared/src/canonical.js";
 import type { AgentEvent, AgentEventKind, JsonValue, LedgerEvent } from "../../shared/src/types.js";
-import type { JsonVault } from "./vault.js";
+import type { JsonVault } from "./vault-types.js";
 export interface SemanticSummary {
   summary_id: string; agent_id: string; through_sequence: number;
   anchor_root: string; event_count: number; topics: string[]; compacted_at_ms: number;

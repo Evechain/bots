@@ -1,5 +1,5 @@
 import type { AgentV2 } from "../../shared/src/types.js";
-import type { JsonVault } from "./vault.js";
+import type { JsonVault } from "./vault-types.js";
 interface ProfileDocument { version: 1; agents: Record<string, AgentV2> }
 /** Stores profiles under a dedicated key so several components can share one encrypted vault. */
 export class DeviceAgentRepository {

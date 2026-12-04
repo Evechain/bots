@@ -7,11 +7,7 @@ import {
 import * as SecureStore from "expo-secure-store";
 import { File, Paths } from "expo-file-system";
 
-export interface JsonVault {
-  load<T>(fallback: T): Promise<T>;
-  save<T>(value: T): Promise<void>;
-}
-
+import type { JsonVault } from "../../../../packages/storage/src/vault-types";
 const KEY_NAME = "evechain.bots.mobile.vault-key.v1";
 const KEY_SERVICE = "network.evechain.agent.vault";
 const FILE_NAME = "evechain-agent-vault-v1.evb";
