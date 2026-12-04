@@ -1,0 +1,90 @@
+name: Bootstrap Evechain Bots npm Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_publish:
+        description: "Type yes to publish @evechain/bots-sdk@0.0.1 to npm"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bootstrap-evechain-bots-npm
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish @evechain/bots-sdk
+    if: inputs.confirm_publish == 'yes'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js and npm authentication
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Verify npm publishing credential
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error title=Missing NPM_TOKEN::Add an npm granular access token as the NPM_TOKEN Actions repository secret."
+            exit 1
+          fi
+          npm whoami
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate package identity and version
+        id: package
+        run: |
+          set -euo pipefail
+          package_name="$(node -p "require('./sdks/javascript/package.json').name")"
+          package_version="$(node -p "require('./sdks/javascript/package.json').version")"
+          if [ "$package_name" != "@evechain/bots-sdk" ] || [ "$package_version" != "0.0.1" ]; then
+            echo "::error title=Unexpected package identity::Expected @evechain/bots-sdk@0.0.1; found ${package_name}@${package_version}."
+            exit 1
+          fi
+          echo "name=$package_name" >> "$GITHUB_OUTPUT"
+          echo "version=$package_version" >> "$GITHUB_OUTPUT"
+          echo "Preparing ${package_name}@${package_version}."
+
+      - name: Build and test SDK
+        run: npm test --workspace=@evechain/bots-sdk
+
+      - name: Skip if this exact version already exists
+        id: published
+        env:
+          PACKAGE_NAME: ${{ steps.package.outputs.name }}
+          PACKAGE_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          if npm view "${PACKAGE_NAME}@${PACKAGE_VERSION}" version >/dev/null 2>&1; then
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            echo "${PACKAGE_NAME}@${PACKAGE_VERSION} already exists on npm; nothing to publish."
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish public package
+        if: steps.published.outputs.already_published != 'true'
+        working-directory: sdks/javascript
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public
