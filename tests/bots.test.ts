@@ -209,15 +209,31 @@ test("signed network operation uses the core protocol envelope", async () => {
   const publicKey = createPublicKey({ key: Buffer.concat([prefix, Buffer.from(key.public_key_hex, "hex")]), format: "der", type: "spki" });
   assert.equal(verify(null, Buffer.from(signingBytes), publicKey, Buffer.from(String(captured.signature), "hex")), true);
 });
-test("remote inference cannot initialize without consent", () => {
+test("local inference can use local memory while remote inference needs explicit memory consent", async () => {
+  const local = new OpenAICompatibleProvider({
+    providerId: "local", modelId: "local-model",
+    baseUrl: "http://127.0.0.1:11434/v1", allowRemoteInference: false,
+  });
+  const agent = makeAgent();
+  const context = {
+    ownerRequest: "Help with my task",
+    relevantMemory: ["private local note"],
+    entityKnowledge: [{ id: "m1", text: "local fact", source: "LOCAL_MEMORY" as const, confidence: 1 }],
+    recentEvents: [],
+    remoteInferenceConsent: false,
+  };
+  const { buildAgentMessages } = await import("../packages/models/src/adaptation.js");
+  assert.doesNotThrow(() => buildAgentMessages(agent, context, local.dataBoundary));
   assert.throws(() => new OpenAICompatibleProvider({
     providerId: "remote", modelId: "some-model",
     baseUrl: "https://model-provider.example/v1", allowRemoteInference: false,
   }), /Remote inference is disabled/);
-  assert.doesNotThrow(() => new OpenAICompatibleProvider({
-    providerId: "local", modelId: "local-model",
-    baseUrl: "http://127.0.0.1:11434/v1", allowRemoteInference: false,
-  }));
+  const remote = new OpenAICompatibleProvider({
+    providerId: "remote", modelId: "some-model",
+    baseUrl: "https://model-provider.example/v1", allowRemoteInference: true,
+  });
+  assert.throws(() => buildAgentMessages(agent, context, remote.dataBoundary), /explicit consent/);
+  assert.doesNotThrow(() => buildAgentMessages(agent, { ...context, remoteInferenceConsent: true }, remote.dataBoundary));
 });
 test("encrypted vault round-trips data and rejects a wrong passphrase", async () => {
   const directory = await mkdtemp(join(tmpdir(), "evechain-bots-"));
