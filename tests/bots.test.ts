@@ -1,0 +1,172 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { verify, createPublicKey } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { canonicalJsonBytes, canonicalJsonString, blake3Hex } from "../packages/shared/src/canonical.js";
+import type { JsonVault } from "../packages/storage/src/vault.js";
+import { EncryptedFileVault } from "../packages/storage/src/vault.js";
+import { DeviceMemoryStore } from "../packages/storage/src/store.js";
+import { DeviceAgentRepository } from "../packages/storage/src/repository.js";
+import { createAgent, agentStep, validateAgentEvent, addGoal } from "../packages/runtime/src/agent.js";
+import { ResidentAgentEngine } from "../packages/runtime/src/engine.js";
+import { advanceLifecycle } from "../packages/runtime/src/lifecycle.js";
+import { evaluateProposal, DEFAULT_POLICY_CONFIG } from "../packages/runtime/src/policy.js";
+import { createEd25519Keypair, MemoryNonceProvider, agentEnrollmentBytes } from "../packages/network/src/signers.js";
+import { buildEntityBotMetadata } from "../packages/network/src/onboarding.js";
+import { toEntityManifest } from "../packages/network/src/directory.js";
+import { EvechainClient } from "../packages/network/src/client.js";
+import { OpenAICompatibleProvider } from "../packages/models/src/provider.js";
+import type { AgentEvent, DeviceCapabilities, EntityRecord } from "../packages/shared/src/types.js";
+
+class MemoryVault implements JsonVault {
+  private value: unknown;
+  async load<T>(fallback: T): Promise<T> {
+    return this.value === undefined ? structuredClone(fallback) : structuredClone(this.value as T);
+  }
+  async save<T>(value: T): Promise<void> { this.value = structuredClone(value); }
+}
+
+function makeAgent(now = 1_000): ReturnType<typeof createAgent> {
+  return createAgent({
+    agentId: "agt_test_agent",
+    publicKeyHex: "ab".repeat(32),
+    personId: "per_test",
+    personalEntityId: "ent_personal",
+    selectedEntityId: "ent_org",
+    displayName: "Mira",
+    genderPresentation: "FEMININE",
+    pronouns: ["she", "her"],
+    biography: "A calm, curious assistant.",
+    expectedLifespanMs: 10_000,
+    nowMs: now,
+  });
+}
+
+test("canonical JSON recursively sorts object keys", () => {
+  assert.equal(canonicalJsonString({ z: 1, a: { y: 2, b: 1 } }), '{"a":{"b":1,"y":2},"z":1}');
+  assert.equal(blake3Hex(canonicalJsonBytes({ a: 1 })), blake3Hex(canonicalJsonBytes({ a: 1 })));
+});
+
+test("device Agent signing key signs the core enrollment proof", () => {
+  const key = createEd25519Keypair();
+  const bytes = agentEnrollmentBytes("eve-test", "agt_device", key.public_key_hex, 1, "nonce-v1");
+  const prefix = Buffer.from("302a300506032b6570032100", "hex");
+  const publicKey = createPublicKey({
+    key: Buffer.concat([prefix, Buffer.from(key.public_key_hex, "hex")]),
+    format: "der",
+    type: "spki",
+  });
+  const signature = key.sign(bytes);
+  assert.equal(verify(null, Buffer.from(bytes), publicKey, Buffer.from(signature, "hex")), true);
+});
+
+test("Agent v2 updates a self-model and emits a verifiable event chain", () => {
+  const agent = makeAgent();
+  addGoal(agent, "Help the owner organize important tasks", 0.8, 1_001);
+  const first = agentStep(agent, { text: "The owner has a new planning request." }, { nowMs: 1_002 });
+  assert.equal(first.events.length, 4);
+  assert.ok(first.events.every(validateAgentEvent));
+  assert.equal(first.agent.event_sequence, 4);
+  assert.equal(first.agent.event_root, first.events.at(-1)?.hash);
+  const second = agentStep(first.agent, { text: "The task has been completed." }, { nowMs: 1_003 });
+  assert.equal(second.agent.event_sequence, 8);
+  assert.equal(second.events[0]?.previous_hash, first.agent.event_root);
+  assert.ok(second.agent.self_model.stability >= 0 && second.agent.self_model.stability <= 1);
+});
+
+test("resident engine persists profile and journal across resume and compaction", async () => {
+  const vault = new MemoryVault();
+  const agent = makeAgent();
+  const memory = new DeviceMemoryStore(vault, agent.agent_id);
+  const profiles = new DeviceAgentRepository(vault);
+  const runtime = await ResidentAgentEngine.create(agent, memory, profiles);
+  await runtime.observe({ owner_intent: "Help me arrange my tasks." },);
+  await runtime.feedback("careful planning", "LIKE", 1_004);
+  assert.equal((await memory.snapshot()).next_sequence, 6);
+  const resumed = await ResidentAgentEngine.resume(agent.agent_id, memory, profiles);
+  assert.equal(resumed.agent.event_sequence, 5);
+  assert.ok(resumed.agent.personality.likes.includes("careful planning"));
+  await memory.compact({ keepRecent: 2, nowMs: 1_005 });
+  const afterCompaction = await ResidentAgentEngine.resume(agent.agent_id, memory, profiles);
+  assert.equal(afterCompaction.agent.event_root, resumed.agent.event_root);
+  assert.equal(afterCompaction.agent.event_sequence, 5);
+  assert.equal((await memory.snapshot()).events.length, 2);
+});
+
+test("critical tools require fresh owner approval even when model labels them LOW", () => {
+  const capabilities: DeviceCapabilities = {
+    tools: new Set(["external.message.send", "notes.search"]),
+    max_compute_units: 100, max_storage_bytes: 1_000_000,
+    allow_background: false, allow_microphone: false, allow_notifications: false,
+    allow_outbound_calls: true, allow_external_network: true,
+  };
+  const proposal = {
+    proposal_id: "proposal-1", agent_id: "agt_test_agent",
+    tool: "external.message.send", resource_scope: "conversation:1",
+    arguments: { text: "Hello" }, risk: "LOW" as const, reason: "Reply to a message",
+    confidence: 0.9, expires_at_ms: 20_000,
+  };
+  const denied = evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, undefined, 10_000);
+  assert.equal(denied.allowed, false);
+  assert.equal(denied.effectiveRisk, "CRITICAL");
+  const approved = evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, {
+    proposal_id: "proposal-1", approved: true, approved_at_ms: 9_999, approver: "OWNER",
+  }, 10_000);
+  assert.equal(approved.allowed, true);
+});
+
+test("Entity directory only exposes explicit public active manifests", () => {
+  const entity: EntityRecord = {
+    entity_id: "ent_public", entity_type: "ORGANIZATION", name: "Open Entity",
+    creator: { kind: "PERSON", id: "per_creator" },
+    owner: { kind: "PERSON", id: "per_creator" },
+    controller: { kind: "PERSON", id: "per_creator" },
+    parent_entity_id: null, status: "ACTIVE",
+    metadata: buildEntityBotMetadata({
+      provider: "openai-compatible", modelId: "deepseek-local-9b",
+      scope: "REGION", regionId: "reg_1", directoryVisibility: "PUBLIC",
+    }),
+    created_at_ms: 1, updated_at_ms: 1, version: 1,
+  };
+  assert.equal(toEntityManifest(entity)?.model.model_id, "deepseek-local-9b");
+  const hidden = { ...entity, metadata: { ...entity.metadata, "bots.directory_visibility": "PRIVATE" } };
+  assert.equal(toEntityManifest(hidden), null);
+});
+
+test("remote inference cannot be initialized without consent", () => {
+  assert.throws(() => new OpenAICompatibleProvider({
+    providerId: "remote", modelId: "some-model",
+    baseUrl: "https://model-provider.example/v1",
+    allowRemoteInference: false,
+  }), /Remote inference is disabled/);
+  assert.doesNotThrow(() => new OpenAICompatibleProvider({
+    providerId: "local", modelId: "local-model",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    allowRemoteInference: false,
+  }));
+});
+
+test("encrypted vault round-trips data and rejects a wrong passphrase", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "evechain-bots-"));
+  const file = join(directory, "vault.evb");
+  try {
+    const vault = new EncryptedFileVault(file, "example-long-passphrase-123");
+    await vault.save({ privateNotes: "device only" });
+    assert.deepEqual(await vault.load({ privateNotes: "" }), { privateNotes: "device only" });
+    const wrong = new EncryptedFileVault(file, "wrong-long-passphrase-456");
+    await assert.rejects(() => wrong.load({ privateNotes: "" }));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("lifecycle reaches a terminal local death stage", () => {
+  const agent = makeAgent(1_000);
+  const result = advanceLifecycle(agent, 11_000);
+  assert.equal(result.agent.runtime_state.life_stage, "DECEASED");
+  assert.equal(result.retired, true);
+  assert.equal(result.agent.runtime_state.compute_budget, 0);
+  assert.ok(result.event);
+});
