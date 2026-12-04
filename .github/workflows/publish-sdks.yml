@@ -6,21 +6,33 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   publish-npm:
     name: Publish JavaScript / TypeScript to npm
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      - name: Verify npm supports trusted publishing
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          node -e 'const [major, minor, patch] = process.versions.node.split(".").map(Number); if (major < 22 || (major === 22 && (minor < 14 || (minor === 14 && patch < 0)))) process.exit(1)'
+          node -e 'const [major, minor, patch] = process.env.NPM_VERSION.split(".").map(Number); if (major < 11 || (major === 11 && minor < 5) || (major === 11 && minor === 5 && patch < 1)) { console.error("npm >= 11.5.1 is required for OIDC trusted publishing"); process.exit(1); }' 
+        env:
+          NPM_VERSION: ${{ steps.npm-version.outputs.version }}
       - run: npm install --no-audit --no-fund
       - run: npm run build --workspace=@evechain/bots-sdk
-      - name: Publish with npm provenance
+      - name: Publish with npm trusted publishing and provenance
         working-directory: sdks/javascript
         run: npm publish --access public --provenance
 
@@ -30,8 +42,11 @@ jobs:
     environment:
       name: pypi
       url: https://pypi.org/p/evechainbots
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -46,8 +61,16 @@ jobs:
     name: Publish Rust crate to crates.io
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - name: Check crates.io publishing credential
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "::error title=Missing crates.io credential::Add CARGO_REGISTRY_TOKEN to Evechain/bots Actions secrets. The first crates.io release requires a maintainer API token."
+            exit 1
+          fi
       - name: Publish crate
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
@@ -59,7 +82,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version: "1.23"
