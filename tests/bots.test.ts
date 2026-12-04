@@ -63,7 +63,7 @@ test("canonical JSON recursively sorts object keys and verifies core events", ()
   assert.equal(blake3Hex(canonicalJsonBytes({ a: 1 })), blake3Hex(canonicalJsonBytes({ a: 1 })));
   assert.equal(verifyLedgerEvent(makeLedgerEvent()), true);
 });
-test("device Agent key signs the core enrollment proof", () => {
+test("device Agent key signs the core enrollment proof", async () => {
   const key = createEd25519Keypair();
   const bytes = agentEnrollmentBytes("eve-test", "agt_device", key.public_key_hex, 1, "nonce-v1");
   const prefix = Buffer.from("302a300506032b6570032100", "hex");
