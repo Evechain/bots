@@ -30,23 +30,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js and npm authentication
+      - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
-
-      - name: Verify npm publishing credential
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "::error title=Missing NPM_TOKEN::Add an npm granular access token as the NPM_TOKEN Actions repository secret."
-            exit 1
-          fi
-          npm whoami
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -87,4 +75,15 @@ jobs:
         working-directory: sdks/javascript
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error title=Missing NPM_TOKEN::Add an npm granular access token as the NPM_TOKEN Actions repository secret."
+            exit 1
+          fi
+          npmrc="$(mktemp)"
+          trap 'rm -f "$npmrc"' EXIT
+          chmod 600 "$npmrc"
+          printf '//registry.npmjs.org/:_authToken=%s\nregistry=https://registry.npmjs.org/\n' "$NODE_AUTH_TOKEN" > "$npmrc"
+          NPM_CONFIG_USERCONFIG="$npmrc" npm whoami
+          NPM_CONFIG_USERCONFIG="$npmrc" npm publish --access public
