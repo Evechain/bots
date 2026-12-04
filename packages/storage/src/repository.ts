@@ -36,3 +36,51 @@ export class DeviceAgentRepository {
     await this.vault.save(root);
   }
 }
+
+
+export interface DeviceAgentPrivateKeyRecord {
+  public_key_hex: string;
+  private_key_hex: string;
+}
+
+/** Keeps Agent signing material inside the host's encrypted device vault. */
+export class DeviceAgentKeyRepository {
+  constructor(private readonly vault: JsonVault) {}
+
+  async persist(agentId: string, record: DeviceAgentPrivateKeyRecord): Promise<void> {
+    if (!/^[0-9a-f]{64}$/i.test(record.public_key_hex)
+      || !/^[0-9a-f]{64}$/i.test(record.private_key_hex)) {
+      throw new Error("Agent key record must contain 32-byte Ed25519 hex values");
+    }
+    const root = await this.vault.load<Record<string, unknown>>({});
+    const raw = root["agent-device-key-store"];
+    const keys = raw && typeof raw === "object" && !Array.isArray(raw)
+      ? raw as Record<string, DeviceAgentPrivateKeyRecord> : {};
+    keys[agentId] = { ...record };
+    root["agent-device-key-store"] = keys;
+    await this.vault.save(root);
+  }
+
+  async load(agentId: string): Promise<DeviceAgentPrivateKeyRecord | null> {
+    const root = await this.vault.load<Record<string, unknown>>({});
+    const raw = root["agent-device-key-store"];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const record = (raw as Record<string, DeviceAgentPrivateKeyRecord>)[agentId];
+    if (!record) return null;
+    if (!/^[0-9a-f]{64}$/i.test(record.public_key_hex)
+      || !/^[0-9a-f]{64}$/i.test(record.private_key_hex)) {
+      throw new Error("Stored Agent key record is malformed");
+    }
+    return { ...record };
+  }
+
+  async remove(agentId: string): Promise<void> {
+    const root = await this.vault.load<Record<string, unknown>>({});
+    const raw = root["agent-device-key-store"];
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      delete (raw as Record<string, DeviceAgentPrivateKeyRecord>)[agentId];
+      root["agent-device-key-store"] = raw;
+      await this.vault.save(root);
+    }
+  }
+}
