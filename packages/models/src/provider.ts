@@ -14,6 +14,7 @@ export interface ModelResponse {
 export interface ModelProvider {
   readonly providerId: string;
   readonly modelId: string;
+  readonly dataBoundary: "LOCAL" | "REMOTE";
   complete(request: ModelRequest): Promise<ModelResponse>;
 }
 export interface OpenAICompatibleConfig {
@@ -33,6 +34,7 @@ function isLocalHost(hostname: string): boolean {
 export class OpenAICompatibleProvider implements ModelProvider {
   readonly providerId: string;
   readonly modelId: string;
+  readonly dataBoundary: "LOCAL" | "REMOTE";
   private readonly endpoint: string;
   private readonly fetcher: typeof fetch;
 
@@ -41,9 +43,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       throw new Error("Inference endpoint must use HTTP or HTTPS");
     }
-    if (!isLocalHost(url.hostname) && !config.allowRemoteInference) {
+    const localEndpoint = isLocalHost(url.hostname);
+    if (!localEndpoint && !config.allowRemoteInference) {
       throw new Error("Remote inference is disabled until the participant explicitly consents");
     }
+    this.dataBoundary = localEndpoint ? "LOCAL" : "REMOTE";
     if (!config.modelId.trim()) throw new Error("Model ID is required");
     this.providerId = config.providerId;
     this.modelId = config.modelId;
