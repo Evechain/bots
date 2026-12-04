@@ -20,8 +20,10 @@ function fromHex(hex: string): Uint8Array {
   for (let i = 0; i < bytes.length; i += 1) bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return bytes;
 }
+
+/** Uses the native OS CSPRNG. Never use Math.random for key material. */
 export async function createEd25519Keypair(): Promise<DeviceKeypair> {
-  const seed = ExpoCrypto.getRandomBytes(32);
+  const seed = await ExpoCrypto.getRandomBytesAsync(32);
   if (seed.length !== 32) throw new Error("Native CSPRNG did not return a 32-byte Ed25519 seed");
   const publicKey = await ed25519.getPublicKeyAsync(seed);
   return {
