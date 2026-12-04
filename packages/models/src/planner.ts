@@ -111,7 +111,7 @@ export async function planWithModel(
   context: AdaptationContext,
   enabledTools: string[],
 ): Promise<ParsedActionPlan> {
-  const messages = buildAgentMessages(agent, context);
+  const messages = buildAgentMessages(agent, context, provider.dataBoundary);
   messages.push(actionPlanInstruction(enabledTools));
   const result = await provider.complete({
     model: provider.modelId,
