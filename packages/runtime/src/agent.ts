@@ -64,10 +64,38 @@ function pushEvent(agent: AgentV2, events: AgentEvent[], kind: AgentEventKind, p
   return event;
 }
 function defaultPersonality(input: CreateAgentInput): AgentPersonality {
+  // Each stable Agent ID produces a repeatable but distinct initial disposition.
+  // The user/Entity may explicitly override presentation and pronouns.
+  const seed = blake3Hex("evechain-agent-personality-v1:" + input.agentId);
+  const trait = (offset: number): number => {
+    const byte = Number.parseInt(seed.slice(offset * 2, offset * 2 + 2), 16);
+    return Number((0.15 + (byte / 255) * 0.8).toFixed(3));
+  };
+  const genders: AgentPersonality["gender_presentation"][] = [
+    "FEMININE", "MASCULINE", "ANDROGYNOUS",
+  ];
+  const defaultGender = genders[Number.parseInt(seed.slice(12, 14), 16) % genders.length] ?? "ANDROGYNOUS";
+  const gender = input.genderPresentation ?? defaultGender;
+  const pronouns = input.pronouns ?? (
+    gender === "FEMININE" ? ["she", "her"]
+      : gender === "MASCULINE" ? ["he", "him"]
+        : ["they", "them"]
+  );
   return {
-    traits: { exploration: 0.5, caution: 0.6, persistence: 0.7, social_bias: 0.5, adaptability: 0.6, self_protection: 0.7 },
-    likes: [], dislikes: [], fears: [], gender_presentation: input.genderPresentation ?? "UNSPECIFIED",
-    pronouns: input.pronouns ?? [], biography: input.biography ?? "A new Evechain resident agent, learning through experience.",
+    traits: {
+      exploration: trait(0),
+      caution: trait(1),
+      persistence: trait(2),
+      social_bias: trait(3),
+      adaptability: trait(4),
+      self_protection: trait(5),
+    },
+    likes: [],
+    dislikes: [],
+    fears: [],
+    gender_presentation: gender,
+    pronouns,
+    biography: input.biography ?? "A distinct Evechain resident Agent, learning through experience.",
   };
 }
 const defaultDrives: IntrinsicDrives = { coherence: 0.7, stability: 0.7, curiosity: 0.5, goal_completion: 0.7, self_preservation: 0.7 };
