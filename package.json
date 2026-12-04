@@ -15,7 +15,7 @@
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test tests/bots.test.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
     "check": "npm run typecheck && npm test && npm run mobile:typecheck && npm run mobile:bundle",
     "mobile:typecheck": "npx tsc -p apps/mobile/tsconfig.json --noEmit",
     "mobile:bundle": "cd apps/mobile && expo export --platform android --output-dir ../../dist/mobile-android && expo export --platform ios --output-dir ../../dist/mobile-ios"

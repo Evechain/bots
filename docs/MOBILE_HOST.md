@@ -67,3 +67,19 @@ eas build --profile development --platform all
 ```
 
 Configure the model URL and ID in the mobile app. Remote inference is disabled until the owner explicitly enables it.
+
+
+## Runtime interaction
+
+The mobile UI restores one active Agent profile from SecureStore, then resumes its encrypted journal through `ResidentAgentEngine`. The same runtime event loop and policy implementation is used as the other Bots packages. Chat messages are stored as local Agent events; inference uses the Entity's model provider and per-Agent identity/personality context. A structured action plan is displayed to the owner and only executed after an explicit tap.
+
+The current native tool allowlist is:
+
+- `network.external.open_url`: validates HTTP(S) then hands the URL to the OS.
+- `external.call.dial`: validates a phone number and opens the system dialler; the owner still places the call.
+- `external.message.share`: opens the OS share sheet; it does not send silently.
+- `notifications.schedule`: asks for notification permission and schedules a local reminder.
+
+Voice note recording uses the native microphone permission and stores the recording in the app Documents directory. The user chooses an app to receive that recording through the share sheet.
+
+The background task only performs local lifecycle reconciliation and memory compaction; it does not call a remote model or perform device actions. Task scheduling is best-effort and is never treated as a continuously running daemon.

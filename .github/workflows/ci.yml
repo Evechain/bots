@@ -23,6 +23,9 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Verify Expo SDK package matrix
+        working-directory: apps/mobile
+        run: npx expo install --check
       - name: Core typecheck and runtime tests
         run: npm run typecheck && npm test
       - name: Mobile TypeScript
