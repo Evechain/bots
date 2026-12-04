@@ -8,7 +8,7 @@ import { canonicalJsonBytes, canonicalJsonString, blake3Hex, verifyLedgerEvent }
 import type { JsonVault } from "../packages/storage/src/vault.js";
 import { EncryptedFileVault } from "../packages/storage/src/vault.js";
 import { DeviceMemoryStore } from "../packages/storage/src/store.js";
-import { DeviceAgentRepository } from "../packages/storage/src/repository.js";
+import { DeviceAgentRepository, DeviceAgentKeyRepository } from "../packages/storage/src/repository.js";
 import { createAgent, agentStep, validateAgentEvent, addGoal } from "../packages/runtime/src/agent.js";
 import { ResidentAgentEngine } from "../packages/runtime/src/engine.js";
 import { advanceLifecycle } from "../packages/runtime/src/lifecycle.js";
@@ -235,6 +235,23 @@ test("local inference can use local memory while remote inference needs explicit
   });
   assert.throws(() => buildAgentMessages(agent, context, remote.dataBoundary), /explicit consent/);
   assert.doesNotThrow(() => buildAgentMessages(agent, { ...context, remoteInferenceConsent: true }, remote.dataBoundary));
+});
+test("Agent signing keys are persisted in the encrypted vault separately from profiles", async () => {
+  const vault = new MemoryVault();
+  const keys = new DeviceAgentKeyRepository(vault);
+  const profiles = new DeviceAgentRepository(vault);
+  const key = createEd25519Keypair();
+  await keys.persist("agt_key_test", {
+    public_key_hex: key.public_key_hex,
+    private_key_hex: key.private_key_hex,
+  });
+  await profiles.save(makeAgent());
+  assert.deepEqual(await keys.load("agt_key_test"), {
+    public_key_hex: key.public_key_hex,
+    private_key_hex: key.private_key_hex,
+  });
+  await keys.remove("agt_key_test");
+  assert.equal(await keys.load("agt_key_test"), null);
 });
 test("encrypted vault round-trips data and rejects a wrong passphrase", async () => {
   const directory = await mkdtemp(join(tmpdir(), "evechain-bots-"));
