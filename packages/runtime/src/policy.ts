@@ -11,7 +11,7 @@ export const DEFAULT_POLICY_CONFIG: PolicyConfig = {
   approvalMaxAgeMs: 120_000, disabledTools: [],
 };
 const protectedPrefixes = [
-  "wallet.", "identity.", "permissions.", "keys.", "shell.", "filesystem.delete",
+  "wallet.", "identity.", "permissions.", "keys.", "shell.", "phone.", "filesystem.delete",
   "device.erase", "network.sign", "external.call", "external.message", "private.export",
 ];
 function effectiveRisk(proposal: ActionProposal): RiskLevel {

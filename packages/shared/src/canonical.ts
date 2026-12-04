@@ -45,3 +45,21 @@ export function verifyLedgerEvent(event: LedgerEvent): boolean {
   };
   return blake3Hex(canonicalJsonBytes(hashInput)) === event.event_hash;
 }
+
+
+let identifierSource: (() => string) | undefined;
+let fallbackCounter = 0;
+
+/** The host may install a CSPRNG-backed UUID source (Expo Crypto on mobile). */
+export function configureIdentifierSource(source: () => string): void {
+  identifierSource = source;
+}
+
+/** IDs are identifiers, never secret material. Key material must use a platform CSPRNG. */
+export function createId(prefix = "id"): string {
+  const source = identifierSource?.()
+    ?? (typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID()
+      : Date.now().toString(36) + "-" + (++fallbackCounter).toString(36));
+  return prefix + "_" + source.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+}

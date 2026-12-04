@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createId } from "../../shared/src/canonical.js";
 import type {
   CapabilityGrant, EntityManifest, NetworkSigner, PrincipalRef, Web4Right,
 } from "../../shared/src/types.js";
@@ -46,7 +46,7 @@ export interface ProvisionedDeviceAgent {
   walletId?: string;
   keyCustody: "DEVICE_ONLY";
 }
-function makeId(prefix: string): string { return prefix + "_" + randomUUID().replace(/-/g, ""); }
+function makeId(prefix: string): string { return createId(prefix); }
 
 /**
  * Entity controller registers and enrolls one independently keyed Agent per participant device.
@@ -69,7 +69,7 @@ export async function provisionEntityAgentForDevice(input: {
   }
   const rights = [...new Set(profile.requestedRights)];
   if (rights.length === 0) throw new Error("Participant must explicitly select at least one capability");
-  const deviceKey = input.deviceKey ?? createEd25519Keypair();
+  const deviceKey = input.deviceKey ?? await createEd25519Keypair();
   const agentId = makeId("agt");
   const createdAt = Date.now();
   let stage = "PERSIST_DEVICE_KEY";
@@ -97,7 +97,7 @@ export async function provisionEntityAgentForDevice(input: {
 
     stage = "ENROLL_AGENT_KEY";
     const networkId = (await network.networkInfo()).network_id;
-    const popNonce = randomUUID();
+    const popNonce = createId("pop");
     const popBytes = agentEnrollmentBytes(networkId, agentId, deviceKey.public_key_hex, 1, popNonce);
     const popSignature = await deviceKey.sign(popBytes);
     await network.enrollAgentKey(

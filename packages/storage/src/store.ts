@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { blake3Hex, canonicalJsonBytes, verifyLedgerEvent } from "../../shared/src/canonical.js";
+import { blake3Hex, canonicalJsonBytes, verifyLedgerEvent, createId } from "../../shared/src/canonical.js";
 import type { AgentEvent, AgentEventKind, JsonValue, LedgerEvent } from "../../shared/src/types.js";
 import type { JsonVault } from "./vault.js";
 export interface SemanticSummary {
@@ -46,7 +45,7 @@ export class DeviceMemoryStore {
   async append(kind: AgentEventKind, payload: JsonValue, confidence = 1, now = Date.now()): Promise<AgentEvent> {
     const state = await this.snapshot();
     const base = {
-      event_id: this.agentId + ":" + state.next_sequence + ":" + randomUUID(),
+      event_id: createId("evt"),
       agent_id: this.agentId, sequence: state.next_sequence, kind, timestamp_ms: now,
       parent_ids: state.last_known_root ? [state.last_known_root] : [],
       payload, embedding: null, confidence: Math.max(0, Math.min(1, confidence)),
@@ -96,7 +95,7 @@ export class DeviceMemoryStore {
       for (const token of text.match(/[a-z0-9_-]{3,}/g) ?? []) tokens.set(token, (tokens.get(token) ?? 0) + 1);
     }
     state.semantic_summaries.push({
-      summary_id: "sum_" + randomUUID().replace(/-/g, ""),
+      summary_id: createId("sum"),
       agent_id: this.agentId, through_sequence: lastRemoved?.sequence ?? 0,
       anchor_root: lastRemoved?.hash ?? state.last_known_root,
       event_count: removed.length,

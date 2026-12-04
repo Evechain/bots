@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { blake3Hex, canonicalJsonBytes } from "../../shared/src/canonical.js";
+import { blake3Hex, canonicalJsonBytes, createId } from "../../shared/src/canonical.js";
 import type { AgentEvent, AgentV2 } from "../../shared/src/types.js";
 import { vectorize } from "./agent.js";
 export type FeedbackPolarity = "LIKE" | "DISLIKE" | "FEAR" | "NEUTRAL";
@@ -24,7 +23,7 @@ export function learnFromFeedback(
     agent.personality.traits.self_protection = Math.min(1, agent.personality.traits.self_protection + 0.02);
   }
   const base = {
-    event_id: agent.agent_id + ":feedback:" + randomUUID(),
+    event_id: createId("evt"),
     agent_id: agent.agent_id, sequence: agent.event_sequence + 1,
     kind: "FEEDBACK" as const, timestamp_ms: now,
     parent_ids: agent.event_root ? [agent.event_root] : [],

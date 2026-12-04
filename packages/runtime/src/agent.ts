@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { blake3Hex, canonicalJsonBytes } from "../../shared/src/canonical.js";
+import { blake3Hex, canonicalJsonBytes, createId } from "../../shared/src/canonical.js";
 import type { AgentEvent, AgentEventKind, AgentGoal, AgentPersonality, AgentSelfModel, AgentV2, IntrinsicDrives, JsonValue, Vector } from "../../shared/src/types.js";
 import { scoreAttention } from "./attention.js";
 
@@ -54,7 +53,7 @@ function pushEvent(agent: AgentV2, events: AgentEvent[], kind: AgentEventKind, p
   const previousHash = agent.event_root;
   const sequence = agent.event_sequence + 1;
   const base = {
-    event_id: agent.agent_id + ":" + sequence + ":" + randomUUID(),
+    event_id: createId("evt"),
     agent_id: agent.agent_id, sequence, kind, timestamp_ms: timestamp,
     parent_ids: previousHash ? [previousHash] : [], payload, embedding: null,
     confidence: clamp(confidence), previous_hash: previousHash,
@@ -128,7 +127,7 @@ export function createAgent(input: CreateAgentInput): AgentV2 {
 }
 export function addGoal(agent: AgentV2, description: string, weight = 0.5, now = Date.now()): AgentGoal {
   const goal: AgentGoal = {
-    goal_id: "goal_" + randomUUID().replace(/-/g, ""), description,
+    goal_id: createId("goal"), description,
     weight: clamp(weight), progress: 0, status: "ACTIVE", created_at_ms: now,
   };
   agent.goals.push(goal);

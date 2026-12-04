@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { blake3Hex, canonicalJsonBytes, verifyLedgerEvent } from "../../shared/src/canonical.js";
+import { blake3Hex, canonicalJsonBytes, verifyLedgerEvent, createId } from "../../shared/src/canonical.js";
 import type { CapabilityGrant, LedgerEvent, LedgerEventPage, NetworkInfo, NetworkSigner, PrincipalRef } from "../../shared/src/types.js";
 import type { NonceProvider } from "./signers.js";
 export const SUPPORTED_PROTOCOL_VERSION = "vector-network/2.0.0";
@@ -52,7 +51,7 @@ export class EvechainClient {
     const info = await this.networkInfo();
     const actor = signer.public_key_hex.trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(actor)) throw new Error("Signer must expose a 32-byte Ed25519 public key");
-    const requestId = "req_" + randomUUID().replace(/-/g, "");
+    const requestId = createId("req");
     const nonce = await this.nonceProvider.reserve(info.network_id, actor, 1);
     const timestamp = Date.now();
     const payloadHash = blake3Hex(canonicalJsonBytes(operation));

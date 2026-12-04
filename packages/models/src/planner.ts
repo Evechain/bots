@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createId } from "../../shared/src/canonical.js";
 import type { ActionProposal, AgentV2, JsonValue, RiskLevel } from "../../shared/src/types.js";
 import type { ModelMessage, ModelProvider } from "./provider.js";
 import { buildAgentMessages, type AdaptationContext } from "./adaptation.js";
@@ -94,7 +94,7 @@ export function parseActionPlan(
       throw new Error("Model proposal device resource estimates are invalid");
     }
     proposals.push({
-      proposal_id: "prp_" + randomUUID().replace(/-/g, ""),
+      proposal_id: createId("prp"),
       agent_id: agentId, tool, resource_scope: scope,
       arguments: args, risk: risk as RiskLevel, reason,
       confidence, expires_at_ms: now + 60_000,
