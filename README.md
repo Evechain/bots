@@ -22,3 +22,18 @@ The mobile app can discover public Entities and create a resident device profile
 The host at `apps/mobile` reuses the shared Agent v2 packages. It provides encrypted profile/journal storage, native Ed25519 key generation, public Entity discovery, model chat and allowlisted action planning, voice-note recording, dialler handoff, OS share sheets, local notifications and deferrable background maintenance.
 
 The host creates a **local device profile only**. It does not mark an Agent as enrolled until the selected Entity controller and participant have completed their separate authorized core signatures. iOS/Android background processing is opportunistic, phone calls are handed to the dialler, and voice/text are passed to the system share sheet rather than sent silently through third-party messengers.
+
+## Multi-language developer SDKs
+
+Developers can integrate Evechain Bots from JavaScript/TypeScript, Python, Go or Rust. Each SDK is a native package and uses the same signed Evechain/core transaction protocol.
+
+| Language | Install |
+| --- | --- |
+| JavaScript / TypeScript | `npm install @evechain/bots` |
+| Python | `python -m pip install evechainbots` |
+| Go | `go get github.com/Evechain/bots/sdks/go` |
+| Rust | `evechainbots = "0.1"` in Cargo.toml |
+
+The npm, PyPI and crates.io install commands become available after the maintainers publish the first public package release. The source packages, examples, SDK tests and registry-publishing workflow are included now. Go modules use the tagged GitHub repository directly.
+
+The SDK CI matrix builds/tests all four packages on Windows, Ubuntu and macOS. See [SDK documentation](docs/SDKs.md) for Entity creation examples, platform coverage, nonce/key-custody guidance and first-release setup.

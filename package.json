@@ -11,14 +11,17 @@
     "packages/storage",
     "packages/models",
     "packages/device",
-    "apps/mobile"
+    "apps/mobile",
+    "sdks/javascript"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
-    "check": "npm run typecheck && npm test && npm run mobile:typecheck && npm run mobile:bundle",
+    "check": "npm run typecheck && npm test && npm run mobile:typecheck && npm run mobile:bundle && npm run sdk:javascript:test",
     "mobile:typecheck": "npx tsc -p apps/mobile/tsconfig.json --noEmit",
-    "mobile:bundle": "cd apps/mobile && expo export --platform android --output-dir ../../dist/mobile-android && expo export --platform ios --output-dir ../../dist/mobile-ios"
+    "mobile:bundle": "cd apps/mobile && expo export --platform android --output-dir ../../dist/mobile-android && expo export --platform ios --output-dir ../../dist/mobile-ios",
+    "sdk:javascript:build": "npm run build --workspace=@evechain/bots",
+    "sdk:javascript:test": "npm test --workspace=@evechain/bots"
   },
   "dependencies": {
     "@noble/hashes": "^1.8.0"
