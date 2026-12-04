@@ -1,0 +1,21 @@
+{
+  "name": "@evechain/bots",
+  "version": "0.1.0",
+  "description": "Cross-platform Evechain Web4 Entity and Agent SDK for JavaScript and TypeScript",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist", "README.md"],
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": { "@noble/ed25519": "^3.0.1", "@noble/hashes": "^1.8.0" },
+  "devDependencies": { "typescript": "~6.0.3", "@types/node": "^22.15.3" },
+  "publishConfig": { "access": "public" }
+}
