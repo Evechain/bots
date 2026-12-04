@@ -75,13 +75,13 @@ test("Agent v2 updates a self-model and emits a verifiable event chain", () => {
   const agent = makeAgent();
   addGoal(agent, "Help the owner organize important tasks", 0.8, 1_001);
   const first = agentStep(agent, { observation: { text: "The owner has a new planning request.", urgency: 0.7 }, nowMs: 1_002 });
-  assert.equal(first.events.length, 4);
+  assert.equal(first.events.length, 5);
   assert.ok(first.events.every(validateAgentEvent));
-  assert.equal(first.agent.event_sequence, 4);
+  assert.equal(first.agent.event_sequence, 5);
   assert.equal(first.agent.event_root, first.events.at(-1)?.hash);
   assert.equal(first.attention.priority, "HIGH");
   const second = agentStep(first.agent, { observation: { text: "The task has been completed." }, nowMs: 1_003 });
-  assert.equal(second.agent.event_sequence, 8);
+  assert.equal(second.agent.event_sequence, 10);
   assert.equal(second.events[0]?.previous_hash, first.agent.event_root);
 });
 test("resident engine persists, compacts, erases and reconstructs on-network history", async () => {
@@ -92,14 +92,14 @@ test("resident engine persists, compacts, erases and reconstructs on-network his
   const runtime = await ResidentAgentEngine.create(agent, memory, profiles);
   await runtime.observe({ observation: { owner_intent: "Help me arrange tasks." }, nowMs: 1_003 });
   await runtime.feedback("careful planning", "LIKE", 1_004);
-  assert.equal((await memory.snapshot()).next_sequence, 6);
+  assert.equal((await memory.snapshot()).next_sequence, 7);
   const resumed = await ResidentAgentEngine.resume(agent.agent_id, memory, profiles);
-  assert.equal(resumed.agent.event_sequence, 5);
+  assert.equal(resumed.agent.event_sequence, 6);
   assert.ok(resumed.agent.personality.likes.includes("careful planning"));
   await memory.compact({ keepRecent: 2, nowMs: 1_005 });
   const afterCompaction = await ResidentAgentEngine.resume(agent.agent_id, memory, profiles);
   assert.equal(afterCompaction.agent.event_root, resumed.agent.event_root);
-  assert.equal(afterCompaction.agent.event_sequence, 5);
+  assert.equal(afterCompaction.agent.event_sequence, 6);
   assert.equal((await memory.snapshot()).events.length, 2);
   await afterCompaction.erasePrivateMemory();
   assert.equal((await memory.snapshot()).events.length, 0);
@@ -110,7 +110,7 @@ test("resident engine persists, compacts, erases and reconstructs on-network his
   const payload = reconstructed.events[0]?.payload as Record<string, unknown>;
   assert.equal(payload.source_event_hash, makeLedgerEvent().event_hash);
   const resumedAgain = await ResidentAgentEngine.resume(agent.agent_id, memory, profiles);
-  assert.equal(resumedAgain.agent.event_sequence, 6);
+  assert.equal(resumedAgain.agent.event_sequence, 7);
   assert.equal(await resumedAgain.rebuildCommittedHistory([makeLedgerEvent()]), 0);
 });
 test("critical tools require fresh owner approval even when model labels them LOW", () => {
