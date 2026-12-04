@@ -68,7 +68,8 @@ test("device Agent key signs the core enrollment proof", async () => {
   const bytes = agentEnrollmentBytes("eve-test", "agt_device", key.public_key_hex, 1, "nonce-v1");
   const prefix = Buffer.from("302a300506032b6570032100", "hex");
   const publicKey = createPublicKey({ key: Buffer.concat([prefix, Buffer.from(key.public_key_hex, "hex")]), format: "der", type: "spki" });
-  assert.equal(verify(null, Buffer.from(bytes), publicKey, Buffer.from(key.sign(bytes), "hex")), true);
+  const signature = await key.sign(bytes);
+  assert.equal(verify(null, Buffer.from(bytes), publicKey, Buffer.from(signature, "hex")), true);
 });
 test("Agent v2 updates a self-model and emits a verifiable event chain", () => {
   const agent = makeAgent();
