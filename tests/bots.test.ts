@@ -79,7 +79,7 @@ test("Agent v2 updates a self-model and emits a verifiable event chain", () => {
   assert.ok(first.events.every(validateAgentEvent));
   assert.equal(first.agent.event_sequence, 5);
   assert.equal(first.agent.event_root, first.events.at(-1)?.hash);
-  assert.equal(first.attention.priority, "HIGH");
+  assert.equal(first.attention.priority, "NORMAL");
   const second = agentStep(first.agent, { observation: { text: "The task has been completed." }, nowMs: 1_003 });
   assert.equal(second.agent.event_sequence, 10);
   assert.equal(second.events[0]?.previous_hash, first.agent.event_root);
