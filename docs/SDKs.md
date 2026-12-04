@@ -4,14 +4,14 @@ The repository provides native SDK packages for developers who want to create an
 
 ## Install commands
 
-The source packages and CI validation are included in this repository. Registry installation commands become available after the corresponding first public release is published by the maintainers.
+Version `0.0.1` is the first public SDK release target. These install commands work after the `v0.0.1` tag workflow successfully publishes npm, PyPI and crates.io packages and creates the matching Go module tag.
 
 | Language | Install |
 | --- | --- |
-| JavaScript / TypeScript | `npm install @evechain/bots-sdk` |
-| Python | `python -m pip install evechainbots` |
-| Go | `go get github.com/Evechain/bots/sdks/go` |
-| Rust | Add `evechainbots = "0.1"` to Cargo.toml |
+| JavaScript / TypeScript | `npm install @evechain/bots-sdk@0.0.1` |
+| Python | `python -m pip install evechainbots==0.0.1` |
+| Go | `go get github.com/Evechain/bots/sdks/go@v0.0.1` |
+| Rust | `cargo add evechainbots@0.0.1` |
 
 Go modules are fetched directly from the tagged GitHub module path. npm, PyPI and crates.io packages require the initial registry publication; see Release setup below.
 
@@ -59,9 +59,9 @@ Before publishing the first version, maintainers should:
 2. Configure npm trusted publishing for `@evechain/bots-sdk` from this repository's GitHub Actions release workflow.
 3. Configure PyPI Trusted Publishing for project `evechainbots` and this repository/workflow.
 4. Add a `CARGO_REGISTRY_TOKEN` repository secret for crates.io.
-5. Create a release tag such as `v0.1.0` after the multi-OS CI matrix passes.
+5. Push the `v0.0.1` release tag after the multi-OS CI matrix passes; the release workflow publishes the three registry packages, creates the Go submodule tag `sdks/go/v0.0.1`, and then creates the GitHub Release.
 
-The Go SDK is versioned from the repository tag and can be installed from the Go module path. Registry publication cannot occur just by running CI: registry ownership and publishing authorization must first be configured by the maintainers.
+The Go SDK is a nested Go module, so its module version uses the nested tag `sdks/go/v0.0.1`, which the release workflow creates from the release commit. npm trusted publishing, PyPI Trusted Publishing, and the `CARGO_REGISTRY_TOKEN` are prerequisites; the release job will fail visibly if registry ownership or publishing authorization has not been configured.
 
 ## Local checks
 

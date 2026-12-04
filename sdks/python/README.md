@@ -5,7 +5,7 @@ Python SDK for Evechain Web4.
 ## Install
 
 ```sh
-python -m pip install evechainbots
+python -m pip install evechainbots==0.0.1
 ```
 
 ## Create an Entity

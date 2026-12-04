@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
-      - run: npm install
+      - run: npm install --no-audit --no-fund
       - run: npm run build --workspace=@evechain/bots-sdk
       - name: Publish with npm provenance
         working-directory: sdks/javascript
@@ -54,12 +54,40 @@ jobs:
         run: cargo publish --manifest-path sdks/rust/Cargo.toml
 
   verify-go-module:
-    name: Verify Go module tag
+    name: Verify and tag Go module
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.23"
-      - run: go test ./...
+      - name: Test Go module
+        run: go test ./...
         working-directory: sdks/go
+      - name: Create nested Go module tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          go_tag="sdks/go/${GITHUB_REF_NAME}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${go_tag}" >/dev/null 2>&1; then
+            echo "Go module tag already exists: ${go_tag}"
+          else
+            git tag "${go_tag}" "${GITHUB_SHA}"
+            git push origin "${go_tag}"
+          fi
+
+  create-github-release:
+    name: Create GitHub release
+    runs-on: ubuntu-latest
+    needs: [publish-npm, publish-pypi, publish-crates, verify-go-module]
+    permissions:
+      contents: write
+    steps:
+      - name: Create release from tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}"             --title "Evechain Bots ${GITHUB_REF_NAME}"             --generate-notes

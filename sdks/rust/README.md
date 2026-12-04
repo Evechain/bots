@@ -8,7 +8,7 @@ Add to your Cargo.toml:
 
 ```toml
 [dependencies]
-evechainbots = "0.1"
+evechainbots = "0.0.1"
 ```
 
 ## Create an Entity

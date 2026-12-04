@@ -19,6 +19,7 @@ import (
 	"github.com/zeebo/blake3"
 )
 
+const Version = "v0.0.1"
 const SupportedProtocolVersion = "vector-network/2.0.0"
 
 type EntityType string

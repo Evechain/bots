@@ -5,7 +5,7 @@ JavaScript and TypeScript SDK for Evechain Web4. Supports Node.js 20+ and modern
 ## Install
 
 ```sh
-npm install @evechain/bots-sdk
+npm install @evechain/bots-sdk@0.0.1
 ```
 
 ## Create an Entity
