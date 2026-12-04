@@ -21,12 +21,12 @@ function calculateEventHash(event: AgentEvent): string {
 export class DeviceMemoryStore {
   constructor(private readonly vault: JsonVault, private readonly agentId: string) {}
   private key(): string { return "agent-memory:" + this.agentId; }
-  private async all(): Promise<Record<string, AgentMemorySnapshot>> {
-    return this.vault.load<Record<string, AgentMemorySnapshot>>({});
+  private async all(): Promise<Record<string, unknown>> {
+    return this.vault.load<Record<string, unknown>>({});
   }
   async snapshot(): Promise<AgentMemorySnapshot> {
     const all = await this.all();
-    return all[this.key()] ?? emptySnapshot(this.agentId);
+    return (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId);
   }
   async append(kind: AgentEventKind, payload: JsonValue, confidence = 1, now = Date.now()): Promise<AgentEvent> {
     const state = await this.snapshot();
@@ -41,18 +41,31 @@ export class DeviceMemoryStore {
     await this.appendExisting(event);
     return event;
   }
-  async appendExisting(event: AgentEvent): Promise<void> {
-    if (event.agent_id !== this.agentId) throw new Error("Event belongs to a different Agent");
-    if (calculateEventHash(event) !== event.hash) throw new Error("Agent event hash is invalid");
+  /** Validates an entire event batch then commits it with one encrypted-vault write. */
+  async appendBatch(events: AgentEvent[]): Promise<void> {
+    if (events.length === 0) return;
     const all = await this.all();
-    const state = all[this.key()] ?? emptySnapshot(this.agentId);
-    if (event.sequence !== state.next_sequence) throw new Error("Agent event sequence does not match the local journal");
-    if (event.previous_hash !== state.last_known_root) throw new Error("Agent event parent does not match the local journal root");
-    state.events.push(event);
-    state.last_known_root = event.hash;
-    state.next_sequence += 1;
+    const state = structuredClone(
+      (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId),
+    );
+    for (const event of events) {
+      if (event.agent_id !== this.agentId) throw new Error("Event belongs to a different Agent");
+      if (calculateEventHash(event) !== event.hash) throw new Error("Agent event hash is invalid");
+      if (event.sequence !== state.next_sequence) throw new Error("Agent event sequence does not match the local journal");
+      if (event.previous_hash !== state.last_known_root) throw new Error("Agent event parent does not match the local journal root");
+      const expectedParents = state.last_known_root ? [state.last_known_root] : [];
+      if (JSON.stringify(event.parent_ids) !== JSON.stringify(expectedParents)) {
+        throw new Error("Agent event parent links do not match the local journal root");
+      }
+      state.events.push(event);
+      state.last_known_root = event.hash;
+      state.next_sequence += 1;
+    }
     all[this.key()] = state;
     await this.vault.save(all);
+  }
+  async appendExisting(event: AgentEvent): Promise<void> {
+    await this.appendBatch([event]);
   }
   async recent(limit = 32): Promise<AgentEvent[]> {
     if (!Number.isInteger(limit) || limit < 0) throw new RangeError("limit must be non-negative");
@@ -62,7 +75,9 @@ export class DeviceMemoryStore {
     const keepRecent = options.keepRecent ?? 128;
     if (!Number.isInteger(keepRecent) || keepRecent < 0) throw new RangeError("keepRecent must be non-negative");
     const all = await this.all();
-    const state = all[this.key()] ?? emptySnapshot(this.agentId);
+    const state = structuredClone(
+      (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId),
+    );
     if (state.events.length <= keepRecent) return state;
     const removedCount = state.events.length - keepRecent;
     const removed = state.events.slice(0, removedCount);
