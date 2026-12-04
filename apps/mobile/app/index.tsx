@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import * as Linking from "expo-linking";
+import * as Speech from "expo-speech";
 import { MobileEncryptedVault } from "../src/storage/mobile-vault";
 import { VoiceRecorder } from "../src/components/VoiceRecorder";
 import { saveActiveAgentId, loadActiveAgentId, clearActiveAgentId } from "../src/services/active-agent";
@@ -121,6 +122,7 @@ export default function IndexScreen() {
   const [lastOwnerRequest, setLastOwnerRequest] = useState("");
   const [showSettings, setShowSettings] = useState(true);
   const [backgroundStatus, setBackgroundStatus] = useState("Background maintenance is OS-managed");
+  const [speaking, setSpeaking] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -351,6 +353,31 @@ export default function IndexScreen() {
     }
   };
 
+  const speakLatestReply = async () => {
+    const latest = [...chat].reverse().find((item) => item.role === "agent");
+    if (!latest) return;
+    try {
+      if (await Speech.isSpeakingAsync()) await Speech.stop();
+      setSpeaking(true);
+      Speech.speak(latest.text.slice(0, Speech.maxSpeechInputLength), {
+        rate: 0.96,
+        pitch: agent?.personality.gender_presentation === "MASCULINE" ? 0.94
+          : agent?.personality.gender_presentation === "FEMININE" ? 1.04 : 1,
+        onDone: () => setSpeaking(false),
+        onStopped: () => setSpeaking(false),
+        onError: () => setSpeaking(false),
+      });
+    } catch (error) {
+      setSpeaking(false);
+      Alert.alert("Speech unavailable", error instanceof Error ? error.message : "The phone's speech engine could not start.");
+    }
+  };
+
+  const stopSpeaking = async () => {
+    await Speech.stop();
+    setSpeaking(false);
+  };
+
   const shareAgentIdentity = async () => {
     if (!agent) return;
     await Share.share({
@@ -489,8 +516,11 @@ export default function IndexScreen() {
                 placeholderTextColor="#687587"
                 style={[styles.input, styles.chatInput]}
               />
-              <ActionButton label={busy ? "Working…" : "Send message"} onPress={sendMessage} disabled={busy || !chatInput.trim()} />
-              <Text style={styles.note}>The selected model answers as this Agent. The model checkpoint is not the Agent's identity.</Text>
+              <View style={styles.row}>
+                <ActionButton label={busy ? "Working…" : "Send message"} onPress={sendMessage} disabled={busy || !chatInput.trim()} />
+                <ActionButton label={speaking ? "Stop voice" : "Speak last reply"} onPress={speaking ? stopSpeaking : speakLatestReply} quiet />
+              </View>
+              <Text style={styles.note}>The selected model answers as this Agent. The model checkpoint is not the Agent's identity. Speech uses a voice installed on this device.</Text>
             </Panel>
 
             <VoiceRecorder />

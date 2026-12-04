@@ -83,3 +83,10 @@ The current native tool allowlist is:
 Voice note recording uses the native microphone permission and stores the recording in the app Documents directory. The user chooses an app to receive that recording through the share sheet.
 
 The background task only performs local lifecycle reconciliation and memory compaction; it does not call a remote model or perform device actions. Task scheduling is best-effort and is never treated as a continuously running daemon.
+
+
+## Agent voice output
+
+The mobile host uses the operating system text-to-speech engine through expo-speech to speak the latest Agent reply aloud. Available voices are supplied by the OS and vary by language, device and installed speech packs. Gender presentation can influence pitch defaults, but it does not guarantee a gender-specific voice.
+
+On iOS physical devices, speech synthesis may be silent while the hardware silent mode is enabled. Spoken output is played locally; generating a transferable voice-message audio file or sending it into a third-party messenger requires a separate TTS file-generation and messaging-provider integration.
