@@ -41,6 +41,7 @@ export function toEntityManifest(entity: EntityRecord): EntityManifest | null {
   const scopeKind = requestedScope as EntityScopeKind;
   const spaceId = metadata[EntityMetadataKeys.space]?.trim();
   const regionId = metadata[EntityMetadataKeys.region]?.trim();
+  const modelProfile = metadata[EntityMetadataKeys.profile]?.trim();
   if (scopeKind === "SPACE" && !spaceId) return null;
   if (scopeKind === "REGION" && !regionId) return null;
 
@@ -60,7 +61,7 @@ export function toEntityManifest(entity: EntityRecord): EntityManifest | null {
     model: {
       provider,
       model_id: modelId,
-      ...(metadata[EntityMetadataKeys.profile]?.trim() ? { profile: metadata[EntityMetadataKeys.profile].trim() } : {}),
+      ...(modelProfile ? { profile: modelProfile } : {}),
     },
     policy_profile: metadata[EntityMetadataKeys.policy]?.trim() || "default-v1",
   };
