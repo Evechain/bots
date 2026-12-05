@@ -5,6 +5,9 @@ export type DeviceToolHandler = (args: Record<string, JsonValue>, context: Devic
 export interface ToolExecutionResult {
   executed: boolean; decision: PolicyDecision; output?: JsonValue; error?: string;
 }
+function denied(reason: string): PolicyDecision {
+  return { allowed: false, requiresApproval: false, effectiveRisk: "CRITICAL", reason };
+}
 function platformCapabilityAllowed(tool: string, capabilities: DeviceCapabilities): boolean {
   if ((tool.startsWith("external.call") || tool.startsWith("external.message")) && !capabilities.allow_outbound_calls) return false;
   if (tool.startsWith("voice.capture") && !capabilities.allow_microphone) return false;
@@ -24,10 +27,19 @@ export class DeviceToolHost {
   }
   listTools(): string[] { return [...this.handlers.keys()].sort(); }
   async execute(proposal: ActionProposal, context: DeviceToolContext, approval?: UserApproval): Promise<ToolExecutionResult> {
+    if (!context.agentId || context.agentId !== proposal.agent_id) {
+      return { executed: false, decision: denied("Execution context does not belong to the Agent that proposed this action.") };
+    }
+    if (!context.ownerId.trim()) {
+      return { executed: false, decision: denied("An owner identity is required for device actions.") };
+    }
+    if (context.signal?.aborted) {
+      return { executed: false, decision: denied("Action was cancelled before execution.") };
+    }
     if (!platformCapabilityAllowed(proposal.tool, this.capabilities)) {
       return {
         executed: false,
-        decision: { allowed: false, requiresApproval: false, effectiveRisk: "CRITICAL", reason: "Required device permission is disabled by the participant." },
+        decision: denied("Required device permission is disabled by the participant."),
       };
     }
     const decision = evaluateProposal(proposal, this.capabilities, this.policy, approval);
