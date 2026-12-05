@@ -9,17 +9,18 @@ import type { JsonVault } from "../packages/storage/src/vault.js";
 import { EncryptedFileVault } from "../packages/storage/src/vault.js";
 import { DeviceMemoryStore } from "../packages/storage/src/store.js";
 import { DeviceAgentRepository, DeviceAgentKeyRepository } from "../packages/storage/src/repository.js";
-import { createAgent, agentStep, validateAgentEvent, addGoal } from "../packages/runtime/src/agent.js";
+import { createAgent, agentStep, validateAgentEvent, addGoal, vectorize } from "../packages/runtime/src/agent.js";
 import { ResidentAgentEngine } from "../packages/runtime/src/engine.js";
 import { advanceLifecycle } from "../packages/runtime/src/lifecycle.js";
-import { evaluateProposal, DEFAULT_POLICY_CONFIG } from "../packages/runtime/src/policy.js";
+import { actionProposalHash, evaluateProposal, DEFAULT_POLICY_CONFIG } from "../packages/runtime/src/policy.js";
+import { DeviceToolHost } from "../packages/device/src/host.js";
 import { scoreAttention } from "../packages/runtime/src/attention.js";
 import { createEd25519Keypair, MemoryNonceProvider, agentEnrollmentBytes } from "../packages/network/src/signers.js";
 import { buildEntityBotMetadata } from "../packages/network/src/onboarding.js";
 import { toEntityManifest } from "../packages/network/src/directory.js";
 import { EvechainClient, SUPPORTED_PROTOCOL_VERSION } from "../packages/network/src/client.js";
 import { OpenAICompatibleProvider } from "../packages/models/src/provider.js";
-import { parseActionPlan } from "../packages/models/src/planner.js";
+import { parseActionPlan, planWithModel } from "../packages/models/src/planner.js";
 import type { DeviceCapabilities, EntityRecord, LedgerEvent } from "../packages/shared/src/types.js";
 
 class MemoryVault implements JsonVault {
@@ -63,6 +64,36 @@ test("canonical JSON recursively sorts object keys and verifies core events", ()
   assert.equal(blake3Hex(canonicalJsonBytes({ a: 1 })), blake3Hex(canonicalJsonBytes({ a: 1 })));
   assert.equal(verifyLedgerEvent(makeLedgerEvent()), true);
 });
+test("canonical JSON preserves a literal __proto__ data key without prototype mutation", () => {
+  const value = JSON.parse('{"__proto__":{"polluted":true},"safe":1}') as Record<string, unknown>;
+  assert.equal(canonicalJsonString(value), '{"__proto__":{"polluted":true},"safe":1}');
+  assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, "polluted"), false);
+});
+
+test("canonical JSON rejects values that other SDKs cannot sign consistently", () => {
+  assert.throws(() => canonicalJsonString(Number.NaN), /NaN or Infinity/);
+  assert.throws(() => canonicalJsonBytes({ amount: Number.POSITIVE_INFINITY }), /NaN or Infinity/);
+  assert.throws(() => canonicalJsonBytes([undefined]), /undefined/);
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  assert.throws(() => canonicalJsonBytes(circular), /circular/);
+});
+
+test("Agent vectorizer uses all 32 digest bytes and extends dimensions with new blocks", () => {
+  const word = "evetest";
+  const digest = blake3Hex(word);
+  const raw = Array.from({ length: 32 }, (_, index) =>
+    Number.parseInt(digest.slice(index * 2, index * 2 + 2), 16) / 127.5 - 1
+  );
+  const norm = Math.sqrt(raw.reduce((sum, value) => sum + value * value, 0)) || 1;
+  const expected = raw.map((value) => value / norm);
+  const actual = vectorize(word, 32);
+  assert.equal(actual.length, 32);
+  expected.forEach((value, index) => assert.ok(Math.abs(value - (actual[index] ?? 0)) < 1e-12));
+  assert.equal(vectorize(word, 64).length, 64);
+  assert.throws(() => vectorize("x".repeat(32_769)), /32 KB/);
+});
+
 test("device Agent key signs the core enrollment proof", async () => {
   const key = createEd25519Keypair();
   const bytes = agentEnrollmentBytes("eve-test", "agt_device", key.public_key_hex, 1, "nonce-v1");
@@ -153,11 +184,118 @@ test("critical tools require fresh owner approval even when model labels them LO
   const denied = evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, undefined, 10_000);
   assert.equal(denied.allowed, false);
   assert.equal(denied.effectiveRisk, "CRITICAL");
-  const approved = evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, {
-    proposal_id: "proposal-1", approved: true, approved_at_ms: 9_999, approver: "OWNER",
-  }, 10_000);
+  const approval = {
+    proposal_id: "proposal-1",
+    proposal_hash: actionProposalHash(proposal),
+    approved: true,
+    approved_at_ms: 9_999,
+    approver: "OWNER" as const,
+  };
+  const approved = evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, approval, 10_000);
   assert.equal(approved.allowed, true);
+  const changedAfterApproval = { ...proposal, arguments: { text: "Changed after approval" } };
+  const replayed = evaluateProposal(changedAfterApproval, capabilities, DEFAULT_POLICY_CONFIG, approval, 10_000);
+  assert.equal(replayed.allowed, false);
+  assert.match(replayed.reason, /exact proposal/);
+  const invalidRisk = { ...proposal, risk: "URGENT" as "LOW" };
+  assert.equal(evaluateProposal(invalidRisk, capabilities, DEFAULT_POLICY_CONFIG, undefined, 10_000).allowed, false);
 });
+test("device tool host refuses an execution context belonging to another Agent", async () => {
+  const capabilities: DeviceCapabilities = {
+    tools: new Set(["notes.read"]),
+    max_compute_units: 10,
+    max_storage_bytes: 1024,
+    allow_background: false,
+    allow_microphone: false,
+    allow_notifications: false,
+    allow_outbound_calls: false,
+    allow_external_network: false,
+  };
+  let invoked = false;
+  const host = new DeviceToolHost(capabilities, DEFAULT_POLICY_CONFIG);
+  host.register("notes.read", () => {
+    invoked = true;
+    return { ok: true };
+  });
+  const proposal = {
+    proposal_id: "agent-context-check",
+    agent_id: "agt_expected",
+    tool: "notes.read",
+    resource_scope: "local.notes",
+    arguments: {},
+    risk: "LOW" as const,
+    reason: "Read local notes",
+    confidence: 1,
+    expires_at_ms: Date.now() + 30_000,
+  };
+  const result = await host.execute(proposal, { agentId: "agt_other", ownerId: "per_owner" });
+  assert.equal(result.executed, false);
+  assert.equal(invoked, false);
+  assert.match(result.decision.reason, /does not belong/);
+});
+
+test("low-risk actions require owner approval by default", () => {
+  const capabilities: DeviceCapabilities = {
+    tools: new Set(["notes.read"]),
+    max_compute_units: 10,
+    max_storage_bytes: 1024,
+    allow_background: false,
+    allow_microphone: false,
+    allow_notifications: false,
+    allow_outbound_calls: false,
+    allow_external_network: false,
+  };
+  const proposal = {
+    proposal_id: "low-risk-default",
+    agent_id: "agt_test_agent",
+    tool: "notes.read",
+    resource_scope: "local.notes",
+    arguments: { query: "latest note" },
+    risk: "LOW" as const,
+    reason: "Read a local note",
+    confidence: 1,
+    expires_at_ms: 20_000,
+  };
+  const denied = evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, undefined, 10_000);
+  assert.equal(denied.allowed, false);
+  assert.equal(denied.requiresApproval, true);
+  const approval = {
+    proposal_id: proposal.proposal_id,
+    proposal_hash: actionProposalHash(proposal),
+    approved: true,
+    approved_at_ms: 9_999,
+    approver: "OWNER" as const,
+  };
+  assert.equal(evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, approval, 10_000).allowed, true);
+});
+
+test("policy rejects non-canonical arguments even for an auto-approved low-risk tool", () => {
+  const capabilities: DeviceCapabilities = {
+    tools: new Set(["notes.read"]),
+    max_compute_units: 10,
+    max_storage_bytes: 1024,
+    allow_background: false,
+    allow_microphone: false,
+    allow_notifications: false,
+    allow_outbound_calls: false,
+    allow_external_network: false,
+  };
+  const malformed = {
+    proposal_id: "non-json-args",
+    agent_id: "agt_test_agent",
+    tool: "notes.read",
+    resource_scope: "local.notes",
+    arguments: new Date() as unknown as Record<string, import("../packages/shared/src/types.js").JsonValue>,
+    risk: "LOW" as const,
+    reason: "Read a local note",
+    confidence: 1,
+    expires_at_ms: 20_000,
+  };
+  const decision = evaluateProposal(malformed, capabilities, DEFAULT_POLICY_CONFIG, undefined, 10_000);
+  assert.equal(decision.allowed, false);
+  assert.match(decision.reason, /canonicalized/);
+});
+
 test("device limits can deny an otherwise registered action", () => {
   const capabilities: DeviceCapabilities = {
     tools: new Set(["notes.search"]), max_compute_units: 2, max_storage_bytes: 100,
@@ -190,6 +328,25 @@ test("Entity directory only exposes explicit public active manifests", () => {
   assert.equal(toEntityManifest(entity)?.model.model_id, "deepseek-local-9b");
   assert.equal(toEntityManifest({ ...entity, metadata: { ...entity.metadata, "bots.directory_visibility": "PRIVATE" } }), null);
 });
+test("Entity directory rejects unsupported scopes and incomplete scope metadata", () => {
+  const entity: EntityRecord = {
+    entity_id: "ent_public", entity_type: "ORGANIZATION", name: "Open Entity",
+    creator: { kind: "PERSON", id: "per_creator" },
+    owner: { kind: "PERSON", id: "per_creator" },
+    controller: { kind: "PERSON", id: "per_creator" },
+    parent_entity_id: null,
+    status: "ACTIVE",
+    metadata: buildEntityBotMetadata({
+      provider: "openai-compatible", modelId: "model-9b",
+      scope: "NETWORK", directoryVisibility: "PUBLIC",
+    }),
+    created_at_ms: 1, updated_at_ms: 1, version: 1,
+  };
+  assert.equal(toEntityManifest({ ...entity, metadata: { ...entity.metadata, "bots.scope.kind": "ALIEN" } }), null);
+  assert.equal(toEntityManifest({ ...entity, metadata: { ...entity.metadata, "bots.scope.kind": "SPACE" } }), null);
+  assert.equal(toEntityManifest({ ...entity, metadata: { ...entity.metadata, "bots.schema": "99" } }), null);
+});
+
 test("model plans are limited to explicitly enabled tools and JSON arguments", () => {
   const plan = parseActionPlan(JSON.stringify({
     summary: "Search notes",
@@ -210,6 +367,31 @@ test("model plans are limited to explicitly enabled tools and JSON arguments", (
     }],
   }), "agt_test_agent", ["notes.search"]), /not enabled/);
 });
+test("planner instruction is merged into the first system message", async () => {
+  const agent = makeAgent();
+  let seen: Array<{ role: string; content: string }> = [];
+  const provider = {
+    providerId: "test",
+    modelId: "test-model",
+    dataBoundary: "LOCAL" as const,
+    async complete(request: { messages: Array<{ role: string; content: string }> }) {
+      seen = request.messages;
+      return { content: JSON.stringify({ summary: "No action", proposals: [] }), model: "test-model" };
+    },
+  };
+  await planWithModel(provider, agent, {
+    ownerRequest: "Do nothing",
+    relevantMemory: [],
+    entityKnowledge: [],
+    recentEvents: [],
+    remoteInferenceConsent: false,
+  }, []);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0]?.role, "system");
+  assert.match(seen[0]?.content ?? "", /Return only one valid JSON object/);
+  assert.equal(seen[1]?.role, "user");
+});
+
 test("signed network operation uses the core protocol envelope", async () => {
   const key = createEd25519Keypair();
   let envelope: Record<string, unknown> | null = null;
@@ -235,6 +417,33 @@ test("signed network operation uses the core protocol envelope", async () => {
   const publicKey = createPublicKey({ key: Buffer.concat([prefix, Buffer.from(key.public_key_hex, "hex")]), format: "der", type: "spki" });
   assert.equal(verify(null, Buffer.from(signingBytes), publicKey, Buffer.from(String(captured.signature), "hex")), true);
 });
+test("ledger scans reject pages served by a different network", async () => {
+  const fetcher: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/v1/network/info")) {
+      return new Response(JSON.stringify({
+        network_id: "eve-test",
+        protocol_version: SUPPORTED_PROTOCOL_VERSION,
+        web4_enabled: true,
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      network_id: "eve-other",
+      height: 0,
+      count: 0,
+      total: 0,
+      offset: 0,
+      limit: 1000,
+      has_more: false,
+      next_offset: null,
+      event_history_root: "0".repeat(64),
+      events: [],
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const client = new EvechainClient("http://localhost:8080", new MemoryNonceProvider(), fetcher, "eve-test");
+  await assert.rejects(() => client.allLedgerEvents(), /different network/);
+});
+
 test("local inference can use local memory while remote inference needs explicit memory consent", async () => {
   const local = new OpenAICompatibleProvider({
     providerId: "local", modelId: "local-model",
@@ -278,6 +487,22 @@ test("Agent signing keys are persisted in the encrypted vault separately from pr
   await keys.remove("agt_key_test");
   assert.equal(await keys.load("agt_key_test"), null);
 });
+test("removing an Agent deletes its private local journal entry", async () => {
+  const vault = new MemoryVault();
+  const agent = makeAgent();
+  const memory = new DeviceMemoryStore(vault, agent.agent_id);
+  const profiles = new DeviceAgentRepository(vault);
+  const runtime = await ResidentAgentEngine.create(agent, memory, profiles);
+  await runtime.observe({ observation: { text: "private owner note" }, nowMs: 1_002 });
+  assert.ok((await memory.snapshot()).events.length > 0);
+  await memory.removeLocalJournal();
+  const after = await memory.snapshot();
+  assert.equal(after.events.length, 0);
+  assert.equal(after.semantic_summaries.length, 0);
+  assert.equal(after.next_sequence, 1);
+  assert.equal(after.last_known_root, "");
+});
+
 test("encrypted vault round-trips data and rejects a wrong passphrase", async () => {
   const directory = await mkdtemp(join(tmpdir(), "evechain-bots-"));
   const file = join(directory, "vault.evb");

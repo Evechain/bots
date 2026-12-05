@@ -38,6 +38,7 @@ import { OpenAICompatibleProvider } from "../../../packages/models/src/provider"
 import { buildAgentMessages, type AdaptationContext } from "../../../packages/models/src/adaptation";
 import { planWithModel } from "../../../packages/models/src/planner";
 import { createId } from "../../../packages/shared/src/canonical";
+import { actionProposalHash } from "../../../packages/runtime/src/policy";
 import type { ActionProposal, AgentV2, EntityManifest, JsonValue, UserApproval } from "../../../packages/shared/src/types";
 
 type ChatRow = { role: "owner" | "agent"; text: string };
@@ -327,6 +328,7 @@ export default function IndexScreen() {
       const host = createMobileToolHost();
       const approval: UserApproval = {
         proposal_id: proposal.proposal_id,
+        proposal_hash: actionProposalHash(proposal),
         approved: true,
         approved_at_ms: Date.now(),
         approver: "OWNER",
@@ -427,6 +429,8 @@ export default function IndexScreen() {
           style: "destructive",
           onPress: async () => {
             try {
+              // Remove private episodic and semantic records as well as the profile and key.
+              await new DeviceMemoryStore(vault, agentId).removeLocalJournal();
               await profiles.removeLocalProfile(agentId);
               await keys.remove(agentId);
               await clearActiveAgentId();

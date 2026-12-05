@@ -27,28 +27,43 @@ export function latestEntityRecords(events: LedgerEvent[]): Map<string, EntityRe
   return records;
 }
 export function toEntityManifest(entity: EntityRecord): EntityManifest | null {
-  const metadata = entity.metadata ?? {};
+  const metadata = entity.metadata;
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
   if (metadata[EntityMetadataKeys.visibility] !== "PUBLIC" || entity.status !== "ACTIVE") return null;
-  const provider = metadata[EntityMetadataKeys.provider];
-  const modelId = metadata[EntityMetadataKeys.model];
+  if (metadata[EntityMetadataKeys.schema] !== "1") return null;
+  const provider = metadata[EntityMetadataKeys.provider]?.trim();
+  const modelId = metadata[EntityMetadataKeys.model]?.trim();
   if (!provider || !modelId) return null;
-  const requestedScope = (metadata[EntityMetadataKeys.scope] ?? "NETWORK").toUpperCase();
-  const kinds: EntityScopeKind[] = ["NETWORK", "SPACE", "REGION", "GHOST"];
-  const scopeKind = kinds.includes(requestedScope as EntityScopeKind) ? requestedScope as EntityScopeKind : "NETWORK";
-  const ghost = metadata[EntityMetadataKeys.ghost] === "true" || scopeKind === "GHOST";
+
+  const requestedScope = metadata[EntityMetadataKeys.scope] ?? "NETWORK";
+  const kinds: readonly EntityScopeKind[] = ["NETWORK", "SPACE", "REGION", "GHOST"];
+  if (!kinds.includes(requestedScope as EntityScopeKind)) return null;
+  const scopeKind = requestedScope as EntityScopeKind;
+  const spaceId = metadata[EntityMetadataKeys.space]?.trim();
+  const regionId = metadata[EntityMetadataKeys.region]?.trim();
+  const modelProfile = metadata[EntityMetadataKeys.profile]?.trim();
+  if (scopeKind === "SPACE" && !spaceId) return null;
+  if (scopeKind === "REGION" && !regionId) return null;
+
+  const ghostValue = metadata[EntityMetadataKeys.ghost] ?? (scopeKind === "GHOST" ? "true" : "false");
+  if (ghostValue !== "true" && ghostValue !== "false") return null;
+  const ghost = ghostValue === "true" || scopeKind === "GHOST";
   return {
-    schema: 1, entity, directory_visibility: "PUBLIC",
+    schema: 1,
+    entity,
+    directory_visibility: "PUBLIC",
     scope: {
       kind: ghost ? "GHOST" : scopeKind,
-      ...(metadata[EntityMetadataKeys.space] ? { space_id: metadata[EntityMetadataKeys.space] } : {}),
-      ...(metadata[EntityMetadataKeys.region] ? { region_id: metadata[EntityMetadataKeys.region] } : {}),
+      ...(spaceId ? { space_id: spaceId } : {}),
+      ...(regionId ? { region_id: regionId } : {}),
       ghost,
     },
     model: {
-      provider, model_id: modelId,
-      ...(metadata[EntityMetadataKeys.profile] ? { profile: metadata[EntityMetadataKeys.profile] } : {}),
+      provider,
+      model_id: modelId,
+      ...(modelProfile ? { profile: modelProfile } : {}),
     },
-    policy_profile: metadata[EntityMetadataKeys.policy] ?? "default-v1",
+    policy_profile: metadata[EntityMetadataKeys.policy]?.trim() || "default-v1",
   };
 }
 export class EntityDirectory {

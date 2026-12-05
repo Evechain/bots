@@ -29,11 +29,11 @@ Developers can integrate Evechain Bots from JavaScript/TypeScript, Python, Go or
 
 | Language | Install |
 | --- | --- |
-| JavaScript / TypeScript | `npm install @evechain/bots-sdk@0.0.1` |
-| Python | `python -m pip install evechainbots==0.0.1` |
-| Go | `go get github.com/Evechain/bots/sdks/go@v0.0.1` |
-| Rust | `cargo add evechainbots@0.0.1` |
+| JavaScript / TypeScript | `npm install @evechain/bots-sdk@0.0.2` |
+| Python | `python -m pip install evechainbots==0.0.2` |
+| Go | `go get github.com/Evechain/bots/sdks/go@v0.0.2` |
+| Rust | `cargo add evechainbots@0.0.2` |
 
-Version `0.0.1` is the first SDK release target. npm, PyPI and crates.io installation becomes available when the `v0.0.1` tag successfully publishes those packages. The Go nested module is tagged `sdks/go/v0.0.1`.
+SDK version `0.0.2` is the next release target. The release workflow publishes the matching JavaScript, Python and Rust package versions and creates the Go module tag `sdks/go/v0.0.2` after the `v0.0.2` Git tag is pushed. Install these versions after the release workflow completes successfully.
 
-The SDK CI matrix builds/tests all four packages on Windows, Ubuntu and macOS. See [SDK documentation](docs/SDKs.md) for Entity creation examples, platform coverage, nonce/key-custody guidance and first-release setup.
+The SDK CI matrix builds/tests all four packages on Windows, Ubuntu and macOS. See [SDK documentation](docs/SDKs.md) for Entity creation examples, platform coverage, nonce/key-custody guidance and registry release setup.
