@@ -115,6 +115,6 @@ export interface ActionProposal {
   estimated_storage_bytes?: number; requires_network_signature?: boolean;
 }
 export interface UserApproval {
-  proposal_id: string; approved: boolean; approved_at_ms: number;
+  proposal_id: string; proposal_hash: string; approved: boolean; approved_at_ms: number;
   approver: "OWNER"; signature?: string; constraints?: Record<string, JsonValue>;
 }
