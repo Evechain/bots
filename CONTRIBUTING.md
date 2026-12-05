@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping improve Evechain Bots. Contributions should preserve the separation between network authority, local Agent execution and host-provided capabilities.
+Thank you for helping improve Evechain Bots. Contributions should preserve the separation between network authority, local Agent execution and host-provided capabilities. Participation in the project is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before changing code
 
