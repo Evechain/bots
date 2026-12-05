@@ -112,10 +112,18 @@ export async function planWithModel(
   enabledTools: string[],
 ): Promise<ParsedActionPlan> {
   const messages = buildAgentMessages(agent, context, provider.dataBoundary);
-  messages.push(actionPlanInstruction(enabledTools));
+  const [systemMessage, ...contextMessages] = messages;
+  if (!systemMessage || systemMessage.role !== "system") {
+    throw new Error("Agent context must begin with a system instruction");
+  }
+  const planningInstruction = actionPlanInstruction(enabledTools);
+  const plannedMessages: ModelMessage[] = [
+    { role: "system", content: systemMessage.content + "\n\n" + planningInstruction.content },
+    ...contextMessages,
+  ];
   const result = await provider.complete({
     model: provider.modelId,
-    messages,
+    messages: plannedMessages,
     temperature: 0.2,
     max_tokens: 1600,
   });
