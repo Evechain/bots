@@ -234,6 +234,41 @@ test("device tool host refuses an execution context belonging to another Agent",
   assert.match(result.decision.reason, /does not belong/);
 });
 
+test("low-risk actions require owner approval by default", () => {
+  const capabilities: DeviceCapabilities = {
+    tools: new Set(["notes.read"]),
+    max_compute_units: 10,
+    max_storage_bytes: 1024,
+    allow_background: false,
+    allow_microphone: false,
+    allow_notifications: false,
+    allow_outbound_calls: false,
+    allow_external_network: false,
+  };
+  const proposal = {
+    proposal_id: "low-risk-default",
+    agent_id: "agt_test_agent",
+    tool: "notes.read",
+    resource_scope: "local.notes",
+    arguments: { query: "latest note" },
+    risk: "LOW" as const,
+    reason: "Read a local note",
+    confidence: 1,
+    expires_at_ms: 20_000,
+  };
+  const denied = evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, undefined, 10_000);
+  assert.equal(denied.allowed, false);
+  assert.equal(denied.requiresApproval, true);
+  const approval = {
+    proposal_id: proposal.proposal_id,
+    proposal_hash: actionProposalHash(proposal),
+    approved: true,
+    approved_at_ms: 9_999,
+    approver: "OWNER" as const,
+  };
+  assert.equal(evaluateProposal(proposal, capabilities, DEFAULT_POLICY_CONFIG, approval, 10_000).allowed, true);
+});
+
 test("policy rejects non-canonical arguments even for an auto-approved low-risk tool", () => {
   const capabilities: DeviceCapabilities = {
     tools: new Set(["notes.read"]),
