@@ -17,7 +17,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
-    "check": "npm run typecheck && npm test && npm run mobile:typecheck && npm run mobile:bundle && npm run sdk:javascript:test",
+    "sdk:version:check": "node scripts/check-sdk-version.mjs",
+    "check": "npm run sdk:version:check && npm run typecheck && npm test && npm run mobile:typecheck && npm run mobile:bundle && npm run sdk:javascript:test",
     "mobile:typecheck": "npx tsc -p apps/mobile/tsconfig.json --noEmit",
     "mobile:bundle": "cd apps/mobile && expo export --platform android --output-dir ../../dist/mobile-android && expo export --platform ios --output-dir ../../dist/mobile-ios",
     "sdk:javascript:build": "npm run build --workspace=@evechain/bots-sdk",
