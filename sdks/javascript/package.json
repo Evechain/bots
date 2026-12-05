@@ -1,6 +1,6 @@
 {
   "name": "@evechain/bots-sdk",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Cross-platform Evechain Web4 Entity and Agent SDK for JavaScript and TypeScript",
   "license": "MIT",
   "repository": {
