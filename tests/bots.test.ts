@@ -349,6 +349,33 @@ test("signed network operation uses the core protocol envelope", async () => {
   const publicKey = createPublicKey({ key: Buffer.concat([prefix, Buffer.from(key.public_key_hex, "hex")]), format: "der", type: "spki" });
   assert.equal(verify(null, Buffer.from(signingBytes), publicKey, Buffer.from(String(captured.signature), "hex")), true);
 });
+test("ledger scans reject pages served by a different network", async () => {
+  const fetcher: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/v1/network/info")) {
+      return new Response(JSON.stringify({
+        network_id: "eve-test",
+        protocol_version: SUPPORTED_PROTOCOL_VERSION,
+        web4_enabled: true,
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      network_id: "eve-other",
+      height: 0,
+      count: 0,
+      total: 0,
+      offset: 0,
+      limit: 1000,
+      has_more: false,
+      next_offset: null,
+      event_history_root: "0".repeat(64),
+      events: [],
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const client = new EvechainClient("http://localhost:8080", new MemoryNonceProvider(), fetcher, "eve-test");
+  await assert.rejects(() => client.allLedgerEvents(), /different network/);
+});
+
 test("local inference can use local memory while remote inference needs explicit memory consent", async () => {
   const local = new OpenAICompatibleProvider({
     providerId: "local", modelId: "local-model",
