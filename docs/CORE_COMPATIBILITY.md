@@ -1,73 +1,153 @@
 # Evechain/core compatibility
 
-This document records the protocol contracts Bots currently targets. Evechain/core remains the source of truth; re-check this document whenever the core protocol version changes.
+Evechain/core is the authoritative implementation of the Web4 protocol. Bots consumes its records and APIs; it does not define an independent consensus, authorization system or network ledger.
 
-## Web4 identities
+The current workspace client targets protocol version `vector-network/2.0.0`. A core protocol change must be checked against the server implementation and the tests before updating this compatibility guide.
 
-A participant is a membership principal. On canonical Web4 networks, a successful participant join creates a Person identity, a Personal Entity and a pending-key Personal Agent. The pending-key Personal Agent does not become an active signer until an independent Ed25519 public key is enrolled with proof of possession.
+## 1. Network discovery and compatibility
 
-An Entity is a Person- or Entity-controlled organization, business, DAO, project, group, institution or other workspace. A Web4 Agent is an independently keyed machine principal controlled by a Person or Entity. An Agent cannot own an Entity and cannot self-grant permissions.
+The workspace client reads:
 
-Core v1 Agent statuses are PENDING_KEY, ACTIVE, SUSPENDED and REVOKED. Bots' local DECEASED lifecycle state is not a core status.
+- `GET /v1/network/info` — network ID, protocol version, Web4-enabled status and optional height.
+- `GET /v1/web4/summary` — aggregate Web4 summary.
+- `GET /v1/ledger/events?limit=<n>&offset=<n>` — paginated ledger history.
+- `POST /v1/web4/read/entities/{entity_id}` — signed, scoped Entity read.
+- `POST /v1/web4/read/persons/{person_id}` — signed Person read using the corresponding Personal Entity scope.
+- `POST /v1/transactions` — signed network operation submission.
 
-## Assignments and capabilities
+The client rejects an unsupported protocol version, a mismatched configured network ID, and a response that explicitly reports Web4 disabled.
 
-Core AgentAssignment contains assignment_id, entity_id, agent_id, grantor, capability_grant_ids, status, timestamps and version. There is no wallet_id field. Bots therefore assigns an Entity-sponsored Agent to a participant's Personal Entity. A wallet link is only local metadata until a distinct wallet authorization is granted by core.
+## 2. Principal records
 
-Capabilities use exact ENTITY resource scopes and four independent rights:
+The shared Typescript contracts in this repository model the following core records.
 
-- READ: read the exact Entity scope.
-- WRITE: update explicitly permitted Entity metadata/state.
-- OWN: manage ownership/lifecycle/delegation subject to current authority.
-- ACT: invoke operations allowed by grant constraints.
+### Person
 
-Core authorization is deny-by-default. An explicit DENY overrides matching ALLOW. An Agent ALLOW grant must be active, scoped to the exact assigned Entity and included in that active AgentAssignment's grant ID set. Grants do not imply each other. An Entity controller cannot create capabilities for itself merely by being the selected model provider.
+A participant-linked Person identity includes the participant ID, public key, display name, Personal Entity ID and Personal Agent ID.
 
-## Signed operations
+### Entity
 
-Bots sends network mutations through POST /v1/transactions with the same envelope used by the TypeScript SDK:
+An Entity record includes its ID, type, name, creator, owner, controller, optional parent Entity, status, string metadata, timestamps and version. Bots-enabled behavior is declared through namespaced metadata; it is not a new core Entity type.
 
-- request_id
-- network_id
-- actor_pubkey
-- nonce
-- timestamp_ms
-- signature
-- operation
+### Agent
 
-The payload hash is BLAKE3 over canonical JSON bytes of the operation. The actor signs canonical JSON containing actor_pubkey, network_id, nonce, payload_hash, request_id and timestamp_ms. Every actor/network pair needs a durable nonce source. Do not share nonce state across keys.
+The core Agent identity is controlled by a Person or Entity and includes an Agent ID, optional enrolled public key, status, key version and metadata. The core status values represented in the shared types are `PENDING_KEY`, `ACTIVE`, `SUSPENDED` and `REVOKED`.
 
-The operations used by Bots are CreateEntity, RegisterAgent, EnrollAgentKey, GrantCapability, AssignAgent, and, where authorized, RevokeAgent and RevokeAgentAssignment.
+A device-local lifecycle stage such as `DECEASED` is not a core Agent status and does not itself revoke a network Agent.
 
-The Agent enrollment proof signs canonical JSON with domain vnetwork/agent-key-enrollment/v1 and fields agent_id, key_version, network_id, pop_nonce and public_key_hex. It is a proof made by the new device Agent key. The outer RegisterAgent/EnrollAgentKey operations are signed by the Entity controller.
+### AgentAssignment
 
-## Public Entity discovery
+An assignment binds an Agent to an Entity, records the grantor and names the capability grant IDs attached to that assignment. The current type has no `wallet_id` field.
 
-Core currently exposes GET /v1/web4/summary as aggregate counts, signed reads at POST /v1/web4/read/entities/{entity_id} and POST /v1/web4/read/persons/{person_id}, plus paginated GET /v1/ledger/events?limit=100&offset=0. It does not expose a public GET /v1/entities directory.
+### CapabilityGrant
 
-Bots scans bounded ledger pages, reconstructs the latest Entity payload from WEB4_ENTITY_* events and filters for explicit bots.directory_visibility=PUBLIC. A private Entity should not opt into the public directory. Event payloads are network-visible data; never put private data into public Entity metadata.
+A grant identifies issuer and subject, an exact resource scope, independent rights (`READ`, `WRITE`, `OWN`, `ACT`), an `ALLOW` or `DENY` effect, and operation/time/amount/delegation constraints.
 
-For strong independent verification, clients should use core ledger proof and replay endpoints. A client-side directory is a convenience index, not a second authority.
+Bots serializes and submits grant and assignment operations; the core implementation decides whether they are valid. Rights do not imply one another. A local tool registration or owner approval is not a core capability grant.
 
-## Space, Region and Ghost metadata
+## 3. Signed transaction envelope
 
-Core's non-Web4 SpaceEntity and RegionEntity contain ghost flags and hierarchy fields. Web4 EntityRecord does not currently contain a typed Space ID, Region ID or ghost field. Until a typed Web4 relationship exists, Bots uses bots.scope.kind, bots.scope.space_id, bots.scope.region_id and bots.ghost as directory metadata only. These fields do not alter core authorization, ownership or resource scope.
+Network mutations are submitted to `POST /v1/transactions` using this envelope:
 
-## Wallet isolation
+| Field | Purpose |
+| --- | --- |
+| `request_id` | Unique request identifier |
+| `network_id` | Target Evechain network |
+| `actor_pubkey` | Public key of the signing principal |
+| `nonce` | Actor/network-scoped transaction nonce |
+| `timestamp_ms` | Request timestamp in milliseconds |
+| `signature` | Ed25519 signature over canonical signing fields |
+| `operation` | Operation name and JSON payload |
 
-WalletEntity has its own owner, authorized keys, roles and permissions. Web4 AgentAssignment does not bind an Agent to a Wallet. Creating an Entity Agent or assigning it to a Personal Entity does not grant access to wallet keys, token transfers, drains, signing or key administration.
+The operation is encoded as canonical JSON and hashed with BLAKE3. The signing bytes contain `actor_pubkey`, `network_id`, `nonce`, `payload_hash`, `request_id` and `timestamp_ms`, also encoded as canonical JSON. The core validates the signature, nonce, authorization and operation.
 
-Any later wallet integration must use the core wallet authorization operations and permissions, preserve key separation, and require user approval for financial operations.
+The nonce allocator must be durable and atomic for the lifetime and deployment topology of a production signer. The in-memory providers in the SDKs are intended for short-lived use and tests.
 
-## Core source references
+## 4. Operations used by the TypeScript workspace
 
-- Evechain/core README and architecture
-- docs/web4/WEB4_PROTOCOL_FOUNDATION.md
-- docs/final-product/PARTICIPANT_JOINING.md
-- crates/vnetwork-types/src/web4.rs
-- crates/vnetwork-types/src/operation.rs
-- crates/vnetwork-core/src/web4.rs
-- crates/vnetwork-api/src/routes/web4.rs
-- crates/vnetwork-api/src/routes/ledgers.rs
-- sdks/typescript/src/client.ts
-- sdks/typescript/src/canonical.ts
+The workspace network client provides convenience methods for:
+
+| Method | Operation | Signing principal |
+| --- | --- | --- |
+| `createEntity` | `CreateEntity` | Entity creator/controller with core authority |
+| `registerAgent` | `RegisterAgent` | Selected Entity controller |
+| `enrollAgentKey` | `EnrollAgentKey` | Selected Entity controller, with separate Agent-key proof of possession |
+| `grantCapability` | `GrantCapability` | Person or Entity authorized to issue the grant |
+| `assignAgent` | `AssignAgent` | Principal with OWN authority over the assignment target |
+
+The TypeScript provisioning helper composes registration, key enrollment, participant capability grant and assignment. It uses the Entity controller signer for the controller-owned operations and the participant signer for the Personal Entity grant and assignment.
+
+The helper persists the device key before submitting network mutations and reports the failed stage. The sequence is not atomic: if a later operation fails, earlier core operations may already have been committed. Integrators must inspect core state and reconcile the partially provisioned Agent rather than assume an automatic rollback.
+
+The current public SDKs expose a narrower set of convenience methods. In v0.0.2 all four support signed Entity creation; Agent lifecycle convenience methods are not yet available with parity across the four language packages.
+
+## 5. Agent key enrollment proof
+
+The device Agent key signs canonical JSON containing:
+
+- `domain`: `vnetwork/agent-key-enrollment/v1`
+- `network_id`
+- `agent_id`
+- `public_key_hex`
+- `key_version`
+- `pop_nonce`
+
+This proves possession of the new Agent key. It does not authorize the registering Entity controller or the participant grant; those are separate signed core operations.
+
+## 6. Signed Web4 reads
+
+For an Entity-scoped read, the client signs canonical JSON containing the domain `vnetwork/web4/read/v1`, network ID, actor public key, Entity resource scope and timestamp. The request body carries network ID, actor public key, timestamp and signature. Core remains responsible for validating the signature and read authority.
+
+A Person read is authorized against the supplied Personal Entity scope.
+
+## 7. Public Entity discovery
+
+Core does not expose a dedicated Bots directory endpoint in this integration. `EntityDirectory` scans the paginated ledger feed and reconstructs the latest Entity payload from verified `WEB4_ENTITY_*` events. An Entity is listed only when:
+
+- Its latest reconstructed status is `ACTIVE`.
+- `bots.schema` is `1`.
+- `bots.directory_visibility` is explicitly `PUBLIC`.
+- Provider and model identifiers are present.
+- The selected scope value is supported and has required Space/Region identifiers.
+
+The scanner validates network ID, event hashes and pagination metadata, and has a bounded maximum event count. Directory output is a convenience index. It does not prove that a selected Entity remains authorized for a later operation; read and mutation authority must be rechecked with core.
+
+## 8. Bots Entity metadata
+
+Core Entity metadata is a string-to-string map. The current keys are:
+
+| Key | Meaning |
+| --- | --- |
+| `bots.schema` | Metadata convention version; `1` |
+| `bots.directory_visibility` | `PUBLIC` or `PRIVATE` |
+| `bots.scope.kind` | `NETWORK`, `SPACE`, `REGION` or `GHOST` |
+| `bots.scope.space_id` | Optional Space identifier |
+| `bots.scope.region_id` | Optional Region identifier |
+| `bots.ghost` | String boolean |
+| `bots.model.provider` | Model provider identifier |
+| `bots.model.id` | Existing model identifier |
+| `bots.model.profile` | Agent adaptation profile |
+| `bots.agent_policy` | Policy profile identifier |
+
+SDK helpers default directory visibility to `PRIVATE`. A public listing is explicit opt-in. These values are discovery/configuration metadata, not credentials or permission grants.
+
+The current Web4 Entity type does not contain typed Space ID, Region ID or ghost fields. Bots metadata for those values remains a directory hint and must not be treated as a core authorization relationship.
+
+## 9. Wallet isolation
+
+A Personal Entity assignment does not grant wallet ownership or wallet permissions. Wallet keys, authorized signers, balances and transfer rules belong to the separate core wallet system.
+
+The current mobile action allowlist does not expose wallet signing, token transfer, drain, spend or private-key operations. Any future Wallet integration must use the core wallet authorization protocol and a separately reviewed signing/approval boundary.
+
+## 10. Compatibility maintenance
+
+When updating this document, verify the contracts against the matching Evechain/core revision, especially:
+
+- Web4 record definitions and status transitions.
+- Transaction operation payloads and signature encoding.
+- Agent key enrollment proof domain and fields.
+- Assignment/grant scope and authorization checks.
+- Ledger pagination and event hash verification.
+- Signed-read payloads and resource-scope rules.
+
+Do not infer a core capability from a Bots type or helper alone.
