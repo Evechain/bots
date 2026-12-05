@@ -224,9 +224,11 @@ jobs:
       - name: Create release from tag
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release edit "${RELEASE_TAG}" --title "Evechain Bots ${RELEASE_TAG}"
+          set -euo pipefail
+          if gh release view "${RELEASE_TAG}" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release edit "${RELEASE_TAG}" --title "Evechain Bots ${RELEASE_TAG}" --repo "$GH_REPO"
           else
-            gh release create "${RELEASE_TAG}" --title "Evechain Bots ${RELEASE_TAG}" --generate-notes
+            gh release create "${RELEASE_TAG}" --title "Evechain Bots ${RELEASE_TAG}" --generate-notes --repo "$GH_REPO"
           fi
