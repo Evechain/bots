@@ -3,22 +3,46 @@ name: Publish Evechain Bots SDKs
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "SDK release tag to publish, for example v0.0.2"
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
 
 jobs:
   verify-release-versions:
     name: Verify release tag matches every SDK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
           package-manager-cache: false
+      - name: Validate release tag format
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+            echo "::error title=Invalid release tag::Use a semantic version tag such as v0.0.2."
+            exit 1
+          fi
       - name: Verify release tag and all package manifests
-        run: node scripts/check-sdk-version.mjs "$GITHUB_REF_NAME"
+        run: node scripts/check-sdk-version.mjs "$RELEASE_TAG"
+      - name: Move release tag to the verified commit
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          git tag --force "$RELEASE_TAG" "$GITHUB_SHA"
+          git push --force origin "refs/tags/$RELEASE_TAG"
 
   publish-npm:
     name: Publish JavaScript / TypeScript to npm
@@ -182,7 +206,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          go_tag="sdks/go/${GITHUB_REF_NAME}"
+          go_tag="sdks/go/${RELEASE_TAG}"
           if git ls-remote --exit-code --tags origin "refs/tags/${go_tag}" >/dev/null 2>&1; then
             echo "Go module tag already exists: ${go_tag}"
           else
@@ -201,8 +225,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release edit "${GITHUB_REF_NAME}" --title "Evechain Bots ${GITHUB_REF_NAME}"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release edit "${RELEASE_TAG}" --title "Evechain Bots ${RELEASE_TAG}"
           else
-            gh release create "${GITHUB_REF_NAME}" --title "Evechain Bots ${GITHUB_REF_NAME}" --generate-notes
+            gh release create "${RELEASE_TAG}" --title "Evechain Bots ${RELEASE_TAG}" --generate-notes
           fi
