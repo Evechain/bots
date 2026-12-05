@@ -25,6 +25,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Verify all SDK package versions are aligned
+        run: npm run sdk:version:check
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
