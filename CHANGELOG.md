@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Documentation
+- Rebuilt the repository overview, architecture, security, core compatibility, lifecycle, mobile, SDK and release guides from the current implementation.
+- Added contribution guidance and aligned each published SDK README with its exported API.
+
 ## [0.0.2] — 2026-12-05
 
 ### Fixed
@@ -19,4 +25,4 @@
 
 ### Validation
 - Added regression coverage for canonical JSON, vector dimensions, approval tampering/defaults, planner prompts, Agent execution context, public Entity validation, ledger network identity and journal deletion.
-- Full CI must pass on the release pull request before the v0.0.2 tag is created; registry publication also depends on external npm, PyPI and crates.io publisher configuration.
+- Cross-platform CI passed for the release commit. The v0.0.2 publishing workflow completed for npm, PyPI and crates.io, verified the Go module tag and finalized the GitHub Release. Registry publishing depends on external account permissions and repository publisher configuration.

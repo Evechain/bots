@@ -1,7 +1,7 @@
 name: Retired — Evechain Bots npm v0.0.1 bootstrap
 
 # Historical manual workflow used only for the first npm publication.
-# v0.0.2 and later use publish-sdks.yml with npm Trusted Publishing.
+# Later releases use publish-sdks.yml and the repository NPM_TOKEN secret.
 # This workflow intentionally performs no build and no publication.
 
 on:

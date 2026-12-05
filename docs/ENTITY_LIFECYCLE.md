@@ -1,20 +1,41 @@
-# Entity and resident-agent lifecycle
+# Entity setup and Agent lifecycle
 
-## 1. Publish a Bots-enabled Entity
+This guide separates three operations that are often grouped together but have different owners and security requirements:
 
-An Entity creator chooses an existing provider and model ID. Provider credentials remain off-chain. Add these namespaced metadata values to the normal CreateEntity request.
+1. Creating a Web4 Entity.
+2. Provisioning an Entity-controlled Agent and granting it limited access to a participant's Personal Entity.
+3. Creating and running that Agent's device-local runtime.
 
-~~~ts
-import { EvechainClient, buildEntityBotMetadata } from "../packages/network/src/index.js";
+Evechain/core remains authoritative for the network operations. The current mobile screen implements only the third operation's local-profile portion; it does not yet execute the complete on-chain provisioning sequence.
+
+## 1. Create a Bots-enabled Entity
+
+An Entity is a normal Web4 Entity. Bots behavior is described by string metadata. Use the published SDK for the signed `CreateEntity` operation, or the TypeScript workspace client when working inside this repository.
+
+Example using the workspace helper:
+
+```ts
+import {
+  EvechainClient,
+  buildEntityBotMetadata,
+} from "../packages/network/src/index.js";
+import { MemoryNonceProvider } from "../packages/network/src/signers.js";
+
+const network = new EvechainClient(
+  process.env.EVECHAIN_API_URL!,
+  new MemoryNonceProvider(),
+  fetch,
+  process.env.EVECHAIN_NETWORK_ID,
+);
 
 const metadata = buildEntityBotMetadata({
   provider: "openai-compatible",
-  modelId: "deepseek-local-9b",
+  modelId: "your-existing-provider-model-id",
   scope: "REGION",
-  directoryVisibility: "PUBLIC",
   spaceId: "spc_existing",
   regionId: "reg_existing",
-  policyProfile: "default-v1"
+  directoryVisibility: "PUBLIC",
+  policyProfile: "default-v1",
 });
 
 await network.createEntity(
@@ -23,65 +44,122 @@ await network.createEntity(
   "Example Entity",
   null,
   metadata,
-  entityControllerSigner
+  entityControllerSigner,
 );
-~~~
+```
 
-These IDs are illustrative; use actual Space and Region IDs. The core CreateEntity operation still requires authority. Bots metadata does not grant it. A Ghost Entity uses GHOST scope and bots.ghost=true; it is still an ordinary Web4 Entity in core. PRIVATE Entities are not shown in the public directory.
+Use actual existing Space and Region IDs. The Entity creator must hold the authority required by core. Provider credentials do not belong in metadata. Set directory visibility to `PUBLIC` only when the Entity is intended to appear in the public Bots directory.
 
-## 2. Entity controller provisions an Agent
+The published SDKs also create ordinary Entities with Bots metadata; see [SDKs](SDKs.md).
 
-Each participant device gets a distinct Agent principal and unique public key. The selected Entity controller signs RegisterAgent and EnrollAgentKey. The enrollment proof is signed by the new device Agent key. Never copy one Agent private key across participant devices.
+## 2. Discover a public Entity
 
-## 3. Participant chooses and grants the Agent
+The TypeScript workspace's `EntityDirectory` reconstructs public manifests from verified core ledger events:
 
-After participant join, obtain Person ID and Personal Entity ID from the join bootstrap response or an authorized Web4 Person read. Display the public Entity directory and the requested permissions. The participant, as owner/controller of their Personal Entity, grants exact-scope rights to the Agent and signs AssignAgent.
-
-~~~ts
-import { EntityDirectory, provisionEntityAgentForDevice } from "../packages/network/src/index.js";
+```ts
+import { EntityDirectory } from "../packages/network/src/index.js";
 
 const directory = new EntityDirectory(network);
-const entities = await directory.listPublicEntities({ scope: "REGION", regionId: "reg_existing" });
-const selected = entities.find((item) => item.entity.entity_id === chosenEntityId);
-if (!selected) throw new Error("The selected Entity is not currently published");
+const entities = await directory.listPublicEntities({
+  scope: "REGION",
+  regionId: "reg_existing",
+});
+
+const selectedEntity = entities.find(
+  (item) => item.entity.entity_id === chosenEntityId,
+);
+
+if (!selectedEntity) {
+  throw new Error("The selected Entity is not currently listed as public and active.");
+}
+```
+
+This directory is a discovery index. It is not a grant, membership check or guarantee that a later operation will be authorized. Core must validate the relevant transaction at submission time.
+
+## 3. Provision an Entity-controlled Agent
+
+The workspace helper `provisionEntityAgentForDevice` coordinates the two authorities involved:
+
+- The selected Entity controller signs Agent registration and key enrollment.
+- The participant signs the capability grant and assignment on their own Personal Entity.
+- The device creates and retains the Agent signing key.
+
+A distinct Agent principal/key is generated for each device. Never copy the Entity controller's private key to a participant device.
+
+```ts
+import {
+  provisionEntityAgentForDevice,
+  type DeviceAgentKeyStore,
+} from "../packages/network/src/index.js";
+import { DeviceAgentKeyRepository } from "../packages/storage/src/index.js";
+
+const deviceKeyStore: DeviceAgentKeyStore =
+  new DeviceAgentKeyRepository(vault);
 
 const provisioned = await provisionEntityAgentForDevice({
   network,
-  selectedEntity: selected,
-  participant: { personId, personalEntityId, participantSigner },
+  selectedEntity,
+  participant: {
+    personId,
+    personalEntityId,
+    participantSigner,
+  },
   entityControllerSigner,
-  deviceKeyStore: keyStore,
+  deviceKeyStore,
   profile: {
     displayName: "Mira",
     genderPresentation: "FEMININE",
     pronouns: ["she", "her"],
-    biography: "Curious, patient and careful. Learns from the owner's feedback.",
+    biography: "Careful, curious and useful to the owner.",
     expectedLifespanMs: 1000 * 60 * 60 * 24 * 365,
     requestedRights: ["READ"],
-    allowedEntityActions: []
-  }
+    allowedEntityActions: [],
+  },
 });
 
-// The private key was persisted by deviceKeyStore before network registration began.
-// Load it only from the encrypted local vault when the resident agent starts.
-~~~
+console.log({
+  agentId: provisioned.agentId,
+  assignmentId: provisioned.assignmentId,
+  keyCustody: provisioned.keyCustody,
+});
+```
 
-If the participant is not the Entity controller, they cannot register or enroll an Agent controlled by that Entity. The Entity controller must provision it. The participant independently grants that Agent limited access to their own Personal Entity.
+The helper:
 
-## 4. Initialize local Agent v2
+1. Validates the selected Entity is active and the profile is usable.
+2. Generates or accepts a device Agent keypair and persists it before the first network mutation.
+3. Has the Entity controller submit `RegisterAgent`.
+4. Produces a proof-of-possession signature from the new Agent key and has the Entity controller submit `EnrollAgentKey`.
+5. Has the participant submit an ALLOW capability grant for the Agent on the participant's Personal Entity.
+6. Has the participant submit `AssignAgent` for that Personal Entity with the grant ID attached.
 
-Create the local profile from the provisioned device key. Store the key, profile and episodic memory in the encrypted device vault. A mobile host should use the operating system secure key store.
+The participant is granting access to their Personal Entity, not to the selected Entity or a Wallet. The actual rights and operation constraints must be chosen deliberately. Request only the minimum authority required.
 
-~~~ts
+### Partial failure handling
+
+This sequence contains multiple network transactions and is not atomic. The key is persisted first so it is available if a later stage fails. If the helper throws `EntityAgentProvisioningError`, inspect its `agentId`, `failedStage` and `originalError`, then read core state before retrying. Do not blindly re-run registration, key enrollment, grants or assignment; a preceding stage may already have committed.
+
+The helper does not revoke or roll back already committed core operations.
+
+## 4. Initialize the local Agent runtime
+
+Once provisioning has returned a device Agent ID and public key, create the runtime profile and bind it to local encrypted memory:
+
+```ts
 import { createAgent, ResidentAgentEngine } from "../packages/runtime/src/index.js";
 import {
-  EncryptedFileVault, DeviceAgentRepository, DeviceAgentKeyRepository, DeviceMemoryStore
+  DeviceAgentRepository,
+  DeviceMemoryStore,
+  EncryptedFileVault,
 } from "../packages/storage/src/index.js";
 
-const vault = new EncryptedFileVault("./private-data/agent-vault.evb", unlockSecret);
-const keyStore = new DeviceAgentKeyRepository(vault);
-const profileStore = new DeviceAgentRepository(vault);
-const memoryStore = new DeviceMemoryStore(vault, provisioned.agentId);
+const vault = new EncryptedFileVault(
+  "./private-data/agent-vault.evb",
+  unlockSecret,
+);
+const profiles = new DeviceAgentRepository(vault);
+const memory = new DeviceMemoryStore(vault, provisioned.agentId);
+
 const agent = createAgent({
   agentId: provisioned.agentId,
   publicKeyHex: provisioned.publicKeyHex,
@@ -91,39 +169,43 @@ const agent = createAgent({
   displayName: "Mira",
   genderPresentation: "FEMININE",
   pronouns: ["she", "her"],
-  biography: "Curious, patient and careful.",
-  expectedLifespanMs: 1000 * 60 * 60 * 24 * 365
+  biography: "Careful, curious and useful to the owner.",
+  expectedLifespanMs: 1000 * 60 * 60 * 24 * 365,
 });
-const resident = await ResidentAgentEngine.create(agent, memoryStore, profileStore);
+
+const resident = await ResidentAgentEngine.create(
+  agent,
+  memory,
+  profiles,
+);
+
 const result = await resident.observe({
-  observation: { owner_intent: "Help me organize my week." }
+  observation: { type: "OWNER_REQUEST", text: "Help me organize my week." },
 });
-~~~
+```
 
-The cognition step emits OBSERVE, THINK, UPDATE_SELF, PREDICT and DECIDE events. A model decision is not permission to execute arbitrary tools; device policy must authorize each proposal.
+The device key repository and Agent profile repository can share the same vault. For mobile, use the OS-backed vault implementation supplied by the host rather than a Node passphrase file.
 
-## 5. Model selection and personalization
+## 5. Runtime, inference and action planning
 
-An Entity stores provider and model ID, not API credentials. Each Agent composes its own identity, biography, stable personality, goals, likes, dislikes, fears, memories and Entity knowledge into the inference context. The same base model can serve many separate Agents without those Agents sharing an identity.
+The runtime records structured OBSERVE, THINK, UPDATE_SELF, PREDICT and DECIDE events and updates local Agent state. The model adapter separately assembles identity, personality, goals and selected memory into an OpenAI-compatible request. The planner can turn a model response into structured action proposals for a host's registered tools.
 
-This is runtime adaptation and retrieval, not weight fine-tuning. This repository does not retrain model weights. Remote inference is opt-in because selected prompt context may leave the device and be processed by the provider.
+A model decision is not a permission. The host must check its allowlist, local capabilities, budgets, expiry, policy and approval requirements. Network writes must also be authorized and signed by the relevant core principal immediately before submission.
 
-## 6. Local memory, deletion and recovery
+## 6. Current mobile behavior
 
-Working memory keeps active context. Episodic memory stores structured events in the encrypted local journal. Semantic summaries preserve selected patterns while the local store prunes older detail. The local journal retains a chain root and sequence across compaction.
+The Expo app can:
 
-When the owner deletes local private memory, ResidentAgentEngine.erasePrivateMemory removes local event details and summaries but retains the latest event root as an anchor. The Agent can continue from the next sequence. The network reconstruction cursor is reset.
+- Discover public Entities from the ledger.
+- Generate and persist an Ed25519 key on the device.
+- Create a local Agent profile and encrypted journal.
+- Chat with the configured model, record local events and display structured action proposals.
+- Hand off a URL, phone number or text to the operating system and schedule local reminders.
 
-Fetch the complete paginated core event history, then call ResidentAgentEngine.rebuildCommittedHistory. It creates local references to network events involving this Agent. This recovers only facts that core committed: registration, key lifecycle, grants, assignments and operations signed by the Agent key. Private thoughts, drafts, unsent messages, local files and unsubmitted plans cannot be reconstructed.
+Its **Create a resident Agent** screen currently asks for Person, Personal Entity and selected Entity IDs and creates a local profile. It does not call `provisionEntityAgentForDevice`, does not sign `RegisterAgent` or `EnrollAgentKey`, and does not submit the participant's grant or assignment. The screen labels the profile local-only/pending. Do not describe this mobile path as completed on-chain enrollment.
 
-## 7. Device actions and communications
+## 7. Wallet and retirement boundaries
 
-Register only tools supplied by the host application. DeviceToolHost enforces enabled tool names and owner policy, including compute/storage limits. Calls, voice messages and message reactions use DeviceCommunicationAdapter; the host must connect a real platform/provider implementation and show approval for external communication.
+The selected Agent's optional `walletId` is local context only. Agent assignment does not grant Wallet ownership, signing, transfers, drains or spending authority.
 
-The OS must authorize microphone, notifications, calling, messaging and background execution. There is no hidden permission escalation or guarantee that an app can keep running in the background.
-
-## 8. Lifespan and retirement
-
-Call updateLifecycle on startup, resume and available scheduled foreground opportunities. The configured lifespan moves the local Agent through ACTIVE, DORMANT, AGING, DYING and DECEASED. DECEASED stops local cognition.
-
-Core v1 has no DECEASED AgentStatus. An authorized Entity controller can record retirement with RevokeAgent. The revoked Agent and its events remain in the ledger. A replacement is a newly registered Agent with a new key.
+Local lifecycle stages (ACTIVE, DORMANT, AGING, DYING and DECEASED) are runtime state. Core Agent statuses are separate. DECEASED does not revoke a core Agent; network retirement requires an authorized core revocation operation. Revoking a network Agent does not erase the participant's local private memory.

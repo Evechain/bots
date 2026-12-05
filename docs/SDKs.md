@@ -1,90 +1,107 @@
-# Multi-language Evechain Bots SDKs
+# Language SDKs
 
-The repository provides native SDK packages for developers who want to create and manage Evechain Entities from their own language and toolchain. Python, Go and Rust do not shell out to Node.js.
+Evechain Bots publishes four language-specific clients for the signed Entity transaction flow. They are native packages: Python, Go and Rust do not invoke the Node.js implementation.
 
-## Install commands
+The current release is **0.0.2**. The package APIs are pre-1.0 and may change between releases.
 
-Version `0.0.2` is the next SDK release target. The package manifests, examples and release workflow are aligned to this version. Install it after the `v0.0.2` release workflow completes successfully.
+## 1. Packages and requirements
 
-| Language | Install |
-| --- | --- |
-| JavaScript / TypeScript | `npm install @evechain/bots-sdk@0.0.2` |
-| Python | `python -m pip install evechainbots==0.0.2` |
-| Go | `go get github.com/Evechain/bots/sdks/go@v0.0.2` |
-| Rust | `cargo add evechainbots@0.0.2` |
+| Language | Package | Runtime requirement | Install |
+| --- | --- | --- | --- |
+| JavaScript / TypeScript | `@evechain/bots-sdk` | Node.js 20+ or a compatible runtime with Web Crypto and Fetch | `npm install @evechain/bots-sdk@0.0.2` |
+| Python | `evechainbots` | Python 3.9+ | `python -m pip install evechainbots==0.0.2` |
+| Go | `github.com/Evechain/bots/sdks/go` | Go 1.22+ | `go get github.com/Evechain/bots/sdks/go@v0.0.2` |
+| Rust | `evechainbots` | Stable Rust, edition 2021 | `cargo add evechainbots@0.0.2` |
 
-Go modules are fetched directly from the tagged GitHub module path. npm, PyPI and crates.io packages require the initial registry publication; see Release setup below.
-
-## Create an Entity
-
-Each SDK exposes an Ed25519 signer, Evechain API client, CreateEntity method and helper for standard Bots Entity metadata. See the language-specific guides:
+For API details and runnable examples, use the language-specific README files:
 
 - [JavaScript / TypeScript](../sdks/javascript/README.md)
 - [Python](../sdks/python/README.md)
 - [Go](../sdks/go/README.md)
 - [Rust](../sdks/rust/README.md)
 
-The creation flow is protocol-aligned across SDKs:
+## 2. Feature availability in 0.0.2
 
-1. Connect to `/v1/network/info` and verify the protocol version and expected network ID.
-2. Build a `CreateEntity` operation with the caller's Entity type, name, parent reference and metadata.
-3. Canonicalize the operation JSON and hash it with BLAKE3.
-4. Sign the transaction envelope with the caller's Ed25519 private key.
-5. Submit the signed envelope to `/v1/transactions`.
+The following table describes the published packages, not the broader private TypeScript workspace.
 
-The signer must have the corresponding authority under Evechain/core rules. SDKs do not bypass on-chain authorization, create entities in a local shadow ledger, or grant themselves controller permissions.
+| Capability | JavaScript / TypeScript | Python | Go | Rust |
+| --- | --- | --- | --- | --- |
+| Ed25519 key generation and signing | Yes | Yes | Yes | Yes |
+| Restore signer from a private seed | Yes | Yes | Yes | Yes |
+| Connect and check protocol/network identity | Yes | Yes | Yes | Yes |
+| Submit signed `CreateEntity` | Yes | Yes | Yes | Yes |
+| Bots metadata helper | Yes | Yes | Yes | Yes |
+| In-memory nonce provider | Yes | Yes | Yes | Yes |
+| Generic signed-operation method | Yes | Yes | No public method | No public method |
+| Public Entity directory reconstruction | No | No | No | No |
+| Agent registration/key enrollment/assignment helpers | Not yet | Not yet | Not yet | Not yet |
+| Resident Agent runtime, memory and device tools | Not included | Not included | Not included | Not included |
 
-## Platform support
+The TypeScript workspace under `packages/` contains the broader network, Agent and host implementation. It is not published as a set of public `@evechain/bots-*` packages.
 
-The SDKs are designed as OS-independent libraries and CI builds/tests them on Windows Server, Ubuntu Linux and macOS runners.
+## 3. What Entity creation does
 
-- Python uses portable cryptography wheels where available.
-- Go uses the standard cryptographic package plus BLAKE3.
-- Rust uses rustls for HTTPS rather than a system OpenSSL dependency.
-- JavaScript/TypeScript uses Fetch and Web Crypto.
+Each SDK creates a `CreateEntity` operation containing an Entity ID, type, name, optional parent Entity ID and string metadata. It then:
 
-This CI matrix validates SDK compilation/tests on the three operating-system families. It does not promise that every mobile OS API is available from every SDK. The Expo resident-agent application remains in `apps/mobile` and has its own Android/iOS bundle export check.
+1. Reads `/v1/network/info`.
+2. Checks the core protocol version and optional expected network ID.
+3. Reserves a nonce for the network and actor public key.
+4. Encodes the operation as canonical JSON and calculates its BLAKE3 hash.
+5. Signs the transaction envelope with Ed25519.
+6. Submits the envelope to `POST /v1/transactions`.
 
-## Nonces and key custody
+Core decides whether the signing principal is authorized to create the requested Entity. Creating an Entity with Bots metadata does not register an Agent, enroll an Agent key, grant capabilities or assign an Agent.
 
-All SDK examples generate Ed25519 keys locally. Private keys must never be committed, placed in Entity metadata, or sent to the API. Use the platform credential manager, HSM, KMS or a managed signer in production.
+JavaScript and Python also expose generic signed-operation submission. The caller remains responsible for constructing a valid core operation and using a signer that has the exact required authority. Go and Rust currently expose the Entity-creation convenience operation only.
 
-The first SDK release includes process-local nonce providers for quickstarts and tests. They are not crash-safe and are not suitable for multiple processes sharing one signing key. Production applications must implement the SDK nonce-provider interface with an atomic, durable counter scoped to network ID and actor public key, or use an authorized nonce service. Do not reset a nonce counter while reusing the same signing key.
+## 4. Entity metadata
 
-## Registry release setup
+The metadata helper writes the `bots.*` string keys described in [Core compatibility](CORE_COMPATIBILITY.md). The SDK helpers default directory visibility to `PRIVATE`. Public directory discovery is opt-in.
 
-The one-time npm bootstrap for `@evechain/bots-sdk@0.0.1` has completed. The historical bootstrap workflow is retired and cannot publish new packages. Version `0.0.2` and later use `.github/workflows/publish-sdks.yml` from a `v*` Git tag.
+JavaScript and Python helpers accept scope and visibility options, including Space and Region identifiers. The Go and Rust helpers currently provide the standard NETWORK/PRIVATE metadata set; callers can supply a custom string map to `CreateEntity` when they need other supported metadata values.
 
-### npm
+Space and Region identifiers are metadata hints in the current Web4 Entity contract. They do not create typed core relationships or grant rights.
 
-1. Open the npm package settings for `@evechain/bots-sdk` and configure **Trusted Publisher** with provider **GitHub Actions**, organization/owner `Evechain`, repository `bots`, workflow filename `publish-sdks.yml`, and no environment. The npm job does not use a GitHub environment.
-2. Configure the trusted publisher immediately before the `v0.0.2` release. npm requires the first successful OIDC publication soon after the trusted publisher is created.
-3. The release workflow uses Node 24/npm with `id-token: write` and publishes with provenance. It automatically skips an exact package version that already exists.
-4. After a successful OIDC publish from `publish-sdks.yml` is confirmed, revoke the temporary npm bootstrap token and delete the `NPM_TOKEN` repository secret. Do not remove the secret before OIDC publishing has been verified.
+## 5. Key custody and nonces
 
-### PyPI
+The included Ed25519 signers are convenience implementations. They expose private seed material in memory so an application can persist or restore it. Treat that seed as a root credential:
 
-At [PyPI pending publishers](https://pypi.org/manage/account/publishing/), register project `evechainbots`, owner `Evechain`, repository `bots`, workflow filename `publish-sdks.yml`, and GitHub environment `pypi`. Create the `pypi` environment in [Evechain/bots repository settings](https://github.com/Evechain/bots/settings/environments) if it does not exist. The environment name must match the workflow exactly. The PyPI job uses OIDC and does not need a PyPI API token.
+- Do not commit it, print it, send it to a provider or place it in Entity metadata.
+- Use the OS credential manager, HSM, KMS or a managed signer for long-lived production identities.
+- Keep test keys separate from Beta and Live keys.
+- Rotate keys only through the core-supported key lifecycle.
 
-### crates.io
+All included nonce providers are process-local. They are suitable for short-lived programs, tests and examples, not for a service that must preserve actor nonces across restarts or share one key across multiple processes. Production applications must inject an atomic, durable nonce provider scoped by network ID and actor public key. Never reset a nonce counter while reusing the same signing key.
 
-If the `evechainbots` crate has not yet been published, create a crates.io API token and add it as the repository Actions secret `CARGO_REGISTRY_TOKEN`. Keep it private. The release workflow checks for the exact version and only requires this secret when it must publish a new version.
+## 6. Protocol and transport
 
-### Go and GitHub Release
+The clients target `vector-network/2.0.0`. They reject a different protocol version and can be configured with an expected network ID so an application does not silently sign for an unintended network.
 
-The Go SDK is a nested Go module. The release workflow tests it and creates `sdks/go/v0.0.2` from the same commit as the `v0.0.2` release tag. The GitHub Release is finalized only after the npm, PyPI and crates.io jobs and Go verification all succeed.
+The SDK constructors accept HTTP or HTTPS URLs. Use HTTPS for network traffic outside a controlled local development environment. The client does not provide a proxy for core authority: signatures, nonces, permissions and finality are validated by Evechain/core.
 
-Before pushing `v0.0.2`, ensure the multi-OS CI matrix passes and all required publisher settings are ready. The tag workflow first checks that the tag matches the version in all four SDK manifests. A tag executes the workflow definition at the tagged commit, so make corrections before creating the release tag. Registry permissions and trusted-publisher registrations are account-side settings and cannot be created by editing repository files.
+## 7. Test coverage and platform matrix
 
-## Local checks
+The repository CI workflow builds and tests all four SDKs on Windows, Ubuntu and macOS. The current tests cover the shared signing primitives, canonical JSON examples, metadata defaults/validation, signer import and process-local nonce scoping. The root TypeScript tests also exercise transaction-envelope signing and runtime/network security behavior.
 
-From the repository root:
+This matrix is package build and unit-test coverage. It is not a claim that all four SDKs have equivalent Agent lifecycle APIs or that every package has been tested against a live Beta/Live network.
+
+Run the local language checks from the repository root:
 
 ```sh
-npm install
 npm run sdk:javascript:test
+
 python -m pip install -e sdks/python
 python -m unittest discover -s sdks/python/tests -v
-cd sdks/go && go test ./...
-cd ../../sdks/rust && cargo test
+
+cd sdks/go
+go test ./...
+
+cd ../../
+cargo test --manifest-path sdks/rust/Cargo.toml
 ```
+
+## 8. Publishing and release
+
+The coordinated SDK version is read from the JavaScript package manifest, Python project metadata, Rust Cargo manifest and Go `Version` constant. All four must match the release tag.
+
+Release automation is defined in `.github/workflows/publish-sdks.yml`. Registry credentials and OIDC publishers are account/repository configuration and cannot be created by changing package source. See [Releasing](RELEASING.md) for the current npm token, PyPI publisher, crates.io token and Go tagging requirements.
