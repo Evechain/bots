@@ -234,6 +234,33 @@ test("device tool host refuses an execution context belonging to another Agent",
   assert.match(result.decision.reason, /does not belong/);
 });
 
+test("policy rejects non-canonical arguments even for an auto-approved low-risk tool", () => {
+  const capabilities: DeviceCapabilities = {
+    tools: new Set(["notes.read"]),
+    max_compute_units: 10,
+    max_storage_bytes: 1024,
+    allow_background: false,
+    allow_microphone: false,
+    allow_notifications: false,
+    allow_outbound_calls: false,
+    allow_external_network: false,
+  };
+  const malformed = {
+    proposal_id: "non-json-args",
+    agent_id: "agt_test_agent",
+    tool: "notes.read",
+    resource_scope: "local.notes",
+    arguments: new Date() as unknown as Record<string, import("../packages/shared/src/types.js").JsonValue>,
+    risk: "LOW" as const,
+    reason: "Read a local note",
+    confidence: 1,
+    expires_at_ms: 20_000,
+  };
+  const decision = evaluateProposal(malformed, capabilities, DEFAULT_POLICY_CONFIG, undefined, 10_000);
+  assert.equal(decision.allowed, false);
+  assert.match(decision.reason, /canonicalized/);
+});
+
 test("device limits can deny an otherwise registered action", () => {
   const capabilities: DeviceCapabilities = {
     tools: new Set(["notes.search"]), max_compute_units: 2, max_storage_bytes: 100,
