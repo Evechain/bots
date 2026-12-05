@@ -42,6 +42,15 @@ export class DeviceMemoryStore {
     const all = await this.all();
     return (all[this.key()] as AgentMemorySnapshot | undefined) ?? emptySnapshot(this.agentId);
   }
+
+  /** Permanently removes this Agent's local journal entry from the encrypted vault document. */
+  async removeLocalJournal(): Promise<void> {
+    const all = await this.all();
+    if (Object.prototype.hasOwnProperty.call(all, this.key())) {
+      delete all[this.key()];
+      await this.vault.save(all);
+    }
+  }
   async append(kind: AgentEventKind, payload: JsonValue, confidence = 1, now = Date.now()): Promise<AgentEvent> {
     const state = await this.snapshot();
     const base = {
