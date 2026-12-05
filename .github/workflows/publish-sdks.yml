@@ -26,21 +26,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
-      - name: Verify npm supports trusted publishing
-        run: |
-          set -euo pipefail
-          node --version
-          npm_version="$(npm --version)"
-          echo "Using npm ${npm_version}"
-          node -e 'const [major, minor, patch] = process.argv[1].split(".").map(Number); if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) { console.error("npm >= 11.5.1 is required for OIDC trusted publishing"); process.exit(1); }' "$npm_version"
       - run: npm install --no-audit --no-fund
       - run: npm run build --workspace=@evechain/bots-sdk
       - name: Check whether this npm version is already published
@@ -55,10 +46,28 @@ jobs:
           else
             echo "already_published=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Publish with npm trusted publishing and provenance
+      - name: Publish using npm access token
         if: steps.npm-version.outputs.already_published != 'true'
         working-directory: sdks/javascript
-        run: npm publish --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error title=Missing NPM_TOKEN::Add NPM_TOKEN to Evechain/bots Actions secrets."
+            exit 1
+          fi
+
+          npmrc="$(mktemp)"
+          trap 'rm -f "$npmrc"' EXIT
+          chmod 600 "$npmrc"
+
+          printf '//registry.npmjs.org/:_authToken=%s\nregistry=https://registry.npmjs.org/\n' \
+            "$NODE_AUTH_TOKEN" > "$npmrc"
+
+          NPM_CONFIG_USERCONFIG="$npmrc" npm whoami
+          NPM_CONFIG_USERCONFIG="$npmrc" npm publish --access public
 
   publish-pypi:
     name: Publish Python to PyPI
@@ -119,7 +128,13 @@ jobs:
         run: |
           set -euo pipefail
           crate_version="$(awk -F '"' '/^version = / { print $2; exit }' sdks/rust/Cargo.toml)"
-          status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "https://crates.io/api/v1/crates/evechainbots/${crate_version}")"
+          status="$(curl \
+            --user-agent "Evechain-Bots-Release (https://github.com/Evechain/bots)" \
+            --silent \
+            --show-error \
+            --output /dev/null \
+            --write-out '%{http_code}' \
+            "https://crates.io/api/v1/crates/evechainbots/${crate_version}")"
           case "$status" in
             200)
               echo "already_published=true" >> "$GITHUB_OUTPUT"
