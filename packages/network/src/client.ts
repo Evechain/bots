@@ -118,7 +118,8 @@ export class EvechainClient {
       if (page.network_id !== info.network_id) {
         throw new Error("Core returned a ledger page for a different network");
       }
-      if (!Number.isSafeInteger(page.offset) || page.offset !== offset
+      if (!Array.isArray(page.events)
+        || !Number.isSafeInteger(page.offset) || page.offset !== offset
         || page.limit !== pageSize
         || !Number.isSafeInteger(page.total) || page.total < 0
         || !Number.isSafeInteger(page.count) || page.count !== page.events.length
