@@ -19,4 +19,4 @@
 
 ### Validation
 - Added regression coverage for canonical JSON, vector dimensions, approval tampering, planner prompts, Agent execution context, public Entity validation, ledger network identity and journal deletion.
-- Full CI results are recorded on the release pull request; registry publication still depends on external npm, PyPI and crates.io publisher configuration.
+- Full CI must pass on the release pull request before the v0.0.2 tag is created; registry publication also depends on external npm, PyPI and crates.io publisher configuration.
