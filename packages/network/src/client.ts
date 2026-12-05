@@ -107,14 +107,40 @@ export class EvechainClient {
     return this.request<LedgerEventPage>("/v1/ledger/events?limit=" + limit + "&offset=" + offset);
   }
   async allLedgerEvents(pageSize = 1000, maxEvents = 100_000): Promise<LedgerEvent[]> {
+    if (!Number.isSafeInteger(maxEvents) || maxEvents < 0) {
+      throw new RangeError("maxEvents must be a non-negative safe integer");
+    }
+    const info = await this.networkInfo();
     const events: LedgerEvent[] = [];
     let offset = 0;
     for (;;) {
       const page = await this.ledgerEventsPage(pageSize, offset);
+      if (page.network_id !== info.network_id) {
+        throw new Error("Core returned a ledger page for a different network");
+      }
+      if (!Number.isSafeInteger(page.offset) || page.offset !== offset
+        || page.limit !== pageSize
+        || !Number.isSafeInteger(page.total) || page.total < 0
+        || !Number.isSafeInteger(page.count) || page.count !== page.events.length
+        || page.events.length > pageSize) {
+        throw new Error("Core returned inconsistent ledger pagination metadata");
+      }
+      if (page.events.some((event) => event.network_id !== info.network_id)) {
+        throw new Error("Core returned an event belonging to a different network");
+      }
+      if (events.length + page.events.length > maxEvents) {
+        throw new Error("Ledger scan exceeded configured maxEvents safety limit");
+      }
       events.push(...page.events);
-      if (events.length > maxEvents) throw new Error("Ledger scan exceeded configured maxEvents safety limit");
-      if (!page.has_more || page.next_offset === null) break;
-      if (page.next_offset <= offset) throw new Error("Core returned a non-advancing pagination cursor");
+
+      if (page.has_more !== (page.next_offset !== null)) {
+        throw new Error("Core returned inconsistent ledger continuation metadata");
+      }
+      if (!page.has_more) break;
+      if (!Number.isSafeInteger(page.next_offset) || page.next_offset === null
+        || page.next_offset <= offset || page.next_offset !== offset + page.count) {
+        throw new Error("Core returned a non-advancing or inconsistent pagination cursor");
+      }
       offset = page.next_offset;
     }
     events.sort((a, b) => a.sequence - b.sequence);
