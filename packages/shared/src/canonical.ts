@@ -37,7 +37,7 @@ export function sortJsonValue(value: unknown, ancestors = new WeakSet<object>())
       throw new TypeError("Canonical JSON cannot contain enumerable symbol properties");
     }
     const input = value as Record<string, unknown>;
-    const output: Record<string, unknown> = {};
+    const output = Object.create(null) as Record<string, unknown>;
     for (const key of Object.keys(input).sort()) {
       if (input[key] !== undefined) output[key] = sortJsonValue(input[key], ancestors);
     }
