@@ -160,6 +160,7 @@ The full CI workflow also installs and tests the Python, Go and Rust SDKs on Win
 - [Mobile host](docs/MOBILE_HOST.md) — local storage, tools, permissions and platform restrictions.
 - [Security model](docs/SECURITY_MODEL.md) — threat assumptions, policy enforcement and data handling.
 - [Contributing](CONTRIBUTING.md) — development, tests and review expectations.
+- [Code of Conduct](CODE_OF_CONDUCT.md) — participation and community expectations.
 - [Security reporting](SECURITY.md) — responsible disclosure.
 
 ## Release
