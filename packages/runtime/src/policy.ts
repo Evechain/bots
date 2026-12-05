@@ -14,7 +14,7 @@ export interface PolicyDecision {
   effectiveRisk: RiskLevel;
 }
 export const DEFAULT_POLICY_CONFIG: PolicyConfig = {
-  autoApproveLowRisk: true,
+  autoApproveLowRisk: false,
   autoApproveMediumRisk: false,
   approvalMaxAgeMs: 120_000,
   disabledTools: [],
