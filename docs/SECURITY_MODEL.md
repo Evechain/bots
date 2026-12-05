@@ -18,9 +18,14 @@ Sensitive tool names receive a protected minimum classification regardless of th
 | filesystem.write*, browser.submit* | HIGH |
 | Other registered tools | Host-declared classification |
 
-LOW risk may run unattended only when the owner enables it and the tool is installed. MEDIUM defaults to approval. HIGH and CRITICAL require fresh owner approval bound to the exact proposal ID. Unknown tools are denied. Device compute and storage estimates are checked against local limits.
+All risk levels require owner approval by default. A host may explicitly enable unattended LOW-risk actions, but this is an opt-in policy setting; MEDIUM defaults to approval and HIGH/CRITICAL always require fresh approval bound to the exact proposal ID and proposal-content hash. Unknown or malformed risk labels are denied. Device compute and storage estimates are checked against local limits.
 
 The device UI should show tool, exact target/resource, arguments, reason, estimated impact and expiry. Approval should never be reused for modified arguments.
+
+### Approval trust boundary
+
+The shared policy engine validates approval freshness and binds it to the complete action proposal, but it trusts the host application to create an approval record only after an authenticated owner confirmation. The library does not authenticate a device user or independently verify an approval signature. A host integration must connect its approval callback to a trusted OS/user-authentication flow and must never construct `approved: true` from model output, network data or a background process. This approval is not a substitute for Evechain/core transaction signatures.
+
 
 ## Wallet and network authority
 
