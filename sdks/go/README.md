@@ -3,7 +3,7 @@
 Install directly from the repository:
 
 ```sh
-go get github.com/Evechain/bots/sdks/go@v0.0.1
+go get github.com/Evechain/bots/sdks/go@v0.0.2
 ```
 
 ## Create an Entity
