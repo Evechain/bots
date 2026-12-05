@@ -76,6 +76,17 @@ export function evaluateProposal(
     return deny("Action proposal is missing required fields or contains invalid values.");
   }
   if (!isRisk(proposal.risk)) return deny("Unknown action risk level; refusing to execute.");
+  if (typeof config.autoApproveLowRisk !== "boolean"
+    || typeof config.autoApproveMediumRisk !== "boolean") {
+    return deny("Device approval policy flags are invalid.");
+  }
+  let proposalHash: string;
+  try {
+    // Validate the complete argument tree even when policy would auto-approve this risk level.
+    proposalHash = actionProposalHash(proposal);
+  } catch {
+    return deny("Action proposal cannot be safely canonicalized.");
+  }
   const risk = effectiveRisk(proposal);
   if (!Number.isFinite(now) || !Number.isFinite(proposal.expires_at_ms)
     || proposal.expires_at_ms <= now) {
@@ -110,16 +121,10 @@ export function evaluateProposal(
     return { allowed: true, requiresApproval: false, reason: "Explicit device policy permits this low-risk tool.", effectiveRisk: risk };
   }
 
-  let expectedProposalHash: string;
-  try {
-    expectedProposalHash = actionProposalHash(proposal);
-  } catch {
-    return deny("Action proposal cannot be safely canonicalized.", risk);
-  }
   const approved = approval?.approved === true
     && approval.approver === "OWNER"
     && approval.proposal_id === proposal.proposal_id
-    && approval.proposal_hash === expectedProposalHash
+    && approval.proposal_hash === proposalHash
     && Number.isFinite(approval.approved_at_ms)
     && approval.approved_at_ms <= now
     && now - approval.approved_at_ms <= config.approvalMaxAgeMs;
