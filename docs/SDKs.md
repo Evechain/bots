@@ -4,14 +4,14 @@ The repository provides native SDK packages for developers who want to create an
 
 ## Install commands
 
-Version `0.0.1` is the first public SDK release target. These install commands work after the `v0.0.1` release workflow successfully publishes npm, PyPI and crates.io packages and creates the matching Go module tag.
+Version `0.0.2` is the next SDK release target. The package manifests, examples and release workflow are aligned to this version. Install it after the `v0.0.2` release workflow completes successfully.
 
 | Language | Install |
 | --- | --- |
-| JavaScript / TypeScript | `npm install @evechain/bots-sdk@0.0.1` |
-| Python | `python -m pip install evechainbots==0.0.1` |
-| Go | `go get github.com/Evechain/bots/sdks/go@v0.0.1` |
-| Rust | `cargo add evechainbots@0.0.1` |
+| JavaScript / TypeScript | `npm install @evechain/bots-sdk@0.0.2` |
+| Python | `python -m pip install evechainbots==0.0.2` |
+| Go | `go get github.com/Evechain/bots/sdks/go@v0.0.2` |
+| Rust | `cargo add evechainbots@0.0.2` |
 
 Go modules are fetched directly from the tagged GitHub module path. npm, PyPI and crates.io packages require the initial registry publication; see Release setup below.
 
@@ -53,11 +53,11 @@ The first SDK release includes process-local nonce providers for quickstarts and
 
 ## Registry release setup
 
-The first npm package must exist before npm's package-level Trusted Publisher settings can be configured. Use the one-time bootstrap workflow for this first publication:
+The initial npm publication was bootstrapped as `@evechain/bots-sdk@0.0.1`; the one-time bootstrap workflow is now retired. Release `0.0.2` and later versions through the normal tag-triggered workflow and registry trusted-publisher settings:
 
 1. **Create an npm granular access token:** Sign in to the npm account that owns or can publish to the `@evechain` organization. Create a granular access token with package read/write access scoped as narrowly as npm allows for the Evechain scope. Direct publishing requires account 2FA or a token permitted to bypass 2FA under npm's publishing policy.
 2. **Add the GitHub secret:** In [Evechain/bots Actions secrets](https://github.com/Evechain/bots/settings/secrets/actions), create a repository secret named `NPM_TOKEN` and paste the token as its value. Never put the token in source code, workflow YAML, issues, pull requests, or chat.
-3. **Run the bootstrap workflow:** After this workflow is merged into `main`, open the repository's Actions tab, choose **Bootstrap Evechain Bots npm Package**, select **Run workflow**, set `confirm_publish` to `yes`, and run it. It installs dependencies, builds and tests the JavaScript SDK, verifies the package is exactly `@evechain/bots-sdk@0.0.1`, and publishes it publicly. It skips publication if that exact version already exists.
+3. **Run the bootstrap workflow:** After this workflow is merged into `main`, open the repository's Actions tab, choose **Bootstrap Evechain Bots npm Package**, select **Run workflow**, set `confirm_publish` to `yes`, and run it. It installs dependencies, builds and tests the JavaScript SDK, verifies the package is exactly `@evechain/bots-sdk@0.0.2`, and publishes it publicly. It skips publication if that exact version already exists.
 4. **Configure npm Trusted Publishing:** Once the package appears on npm, open its package Settings → Trusted Publisher. Choose GitHub Actions and set organization `Evechain`, repository `bots`, workflow filename `publish-sdks.yml`, and leave Environment blank. Complete the first successful OIDC publication within two days of creating the publisher configuration; create the configuration only when the next release is ready if the next release will not happen immediately.
 5. **Remove the bootstrap credential:** After verifying a successful OIDC publication from `publish-sdks.yml`, revoke the temporary npm access token and remove the `NPM_TOKEN` repository secret. Future npm releases should use Trusted Publishing rather than a long-lived write token.
 
@@ -65,8 +65,8 @@ For the other registries:
 
 1. **PyPI:** At [PyPI pending publishers](https://pypi.org/manage/account/publishing/), register project `evechainbots`, owner `Evechain`, repository `bots`, workflow `publish-sdks.yml`, and GitHub environment `pypi`. The environment name must match the workflow exactly.
 2. **crates.io:** For the first publication, create a crates.io API token and save it as the repository Actions secret `CARGO_REGISTRY_TOKEN`. Do not paste the token into source code, workflow files, issues, or chat.
-3. **Go:** The Go SDK is a nested Go module; its version tag is `sdks/go/v0.0.1`. The release workflow tests the module and creates that tag from the release commit.
-4. Publish the release tag only after the multi-OS CI matrix passes. The GitHub Release finalization job intentionally waits for all three registry publications and Go verification to succeed.
+3. **Go:** The Go SDK is a nested Go module; the release workflow creates the version tag `sdks/go/v0.0.2` from the same release commit. The release workflow tests the module and creates that tag from the release commit.
+4. Push the `v0.0.2` release tag only after the multi-OS CI matrix passes and all registry-side publisher settings are ready. The GitHub Release finalization job intentionally waits for all three registry publications and Go verification to succeed.
 
 A release tag triggers the workflow version stored at that tag. If the workflow needs a code correction after a tag was already created, update the tag to the corrected release commit before retrying; simply re-running an old tag uses the old workflow. Registry permissions and trusted-publisher registrations are account-side settings and cannot be created by editing repository source files.
 
