@@ -22,13 +22,19 @@ const clamp = (value: number, min = 0, max = 1): number => Math.max(min, Math.mi
 const zeros = (size: number): number[] => Array.from({ length: size }, () => 0);
 export function vectorize(value: string, dimensions = 32): Vector {
   if (!Number.isInteger(dimensions) || dimensions < 4 || dimensions > 512) throw new RangeError("Vector dimensions must be between 4 and 512");
+  if (value.length > 32_768) throw new RangeError("Vector input exceeds 32 KB");
   const output = zeros(dimensions);
   const words = value.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   for (const word of words) {
-    const digest = blake3Hex(word);
-    for (let i = 0; i < dimensions; i += 1) {
-      const slot = Number.parseInt(digest.slice((i * 2) % 56, (i * 2) % 56 + 2), 16);
-      output[i] = (output[i] ?? 0) + (slot / 127.5 - 1);
+    const blocks = Math.ceil(dimensions / 32);
+    for (let block = 0; block < blocks; block += 1) {
+      const digest = blake3Hex(block === 0 ? word : word + "|vector-block:" + block);
+      const count = Math.min(32, dimensions - block * 32);
+      for (let offset = 0; offset < count; offset += 1) {
+        const slot = Number.parseInt(digest.slice(offset * 2, offset * 2 + 2), 16);
+        const index = block * 32 + offset;
+        output[index] = (output[index] ?? 0) + (slot / 127.5 - 1);
+      }
     }
   }
   const norm = Math.sqrt(output.reduce((sum, item) => sum + item * item, 0)) || 1;
@@ -144,6 +150,11 @@ export function agentStep(agentInput: AgentV2, input: AgentStepInput): AgentStep
   const timestamp = input.nowMs ?? Date.now();
   const events: AgentEvent[] = [];
   const observationText = JSON.stringify(input.observation) ?? "null";
+  if (observationText.length > 65_536) throw new RangeError("Agent observation exceeds 64 KB");
+  if (!Number.isFinite(timestamp)) throw new RangeError("Agent observation timestamp must be finite");
+  if (input.predictionError !== undefined && (!Number.isFinite(input.predictionError) || input.predictionError < 0 || input.predictionError > 1)) {
+    throw new RangeError("Prediction error must be between 0 and 1");
+  }
   const perception = vectorize(observationText, agent.identity_vector.length || 32);
   if (agent.runtime_state.life_stage === "DECEASED") {
     const attention = scoreAttention({ urgency: 0, novelty: 0, goalRelevance: 0, predictionError: 1, threatScore: 1 });
