@@ -82,9 +82,9 @@ This is runtime conditioning and retrieval, not parameter fine-tuning. Shared ba
 
 ## 7. Device execution and safety
 
-The host registers named tools explicitly. There is no ambient shell or arbitrary code execution. Before executing a proposal, policy checks tool registration, local capability, resource scope, current network grant where relevant, device budgets, expiry/replay and risk level.
+The host registers named tools explicitly. There is no ambient shell or arbitrary code execution. Before executing a proposal, the current local host checks tool registration, local device capability, the proposal's resource-scope field, device budgets, expiry, risk level and approval hash. This host does not independently query Evechain/core for live capability grants. Any future tool that mutates network state must verify the current core grant/assignment and use a core-authorized signing flow immediately before submitting the operation; the local policy decision alone is not network authorization.
 
-Low-risk work may run under an explicit allow policy. Medium/high/critical work is approval-gated according to the configured policy. Financial operations, identity/permission changes, signing, destructive device operations, outbound calls/messages and private-data exports require explicit owner approval. Authorization is checked again immediately before execution.
+All risk levels require owner approval by default. A host may explicitly opt in to unattended LOW-risk work. MEDIUM/HIGH/CRITICAL work is approval-gated according to policy, and sensitive operations remain approval-required regardless of a model-supplied risk label. Financial operations, identity/permission changes, signing, destructive device operations, outbound calls/messages and private-data exports require explicit owner approval. The current mobile allowlist does not expose wallet signing, transfers or network mutation tools.
 
 Voice and messaging are adapters. The host must request microphone, notification, calling and messaging privileges using its platform APIs.
 
