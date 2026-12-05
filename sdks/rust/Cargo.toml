@@ -1,6 +1,6 @@
 [package]
 name = "evechainbots"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2021"
 description = "Evechain Web4 Entity and Agent SDK"
 license = "MIT"
