@@ -36,4 +36,4 @@ Developers can integrate Evechain Bots from JavaScript/TypeScript, Python, Go or
 
 SDK version `0.0.2` is the next release target. The release workflow publishes the matching JavaScript, Python and Rust package versions and creates the Go module tag `sdks/go/v0.0.2` after the `v0.0.2` Git tag is pushed. Install these versions after the release workflow completes successfully.
 
-The SDK CI matrix builds/tests all four packages on Windows, Ubuntu and macOS. See [SDK documentation](docs/SDKs.md) for Entity creation examples, platform coverage, nonce/key-custody guidance and first-release setup.
+The SDK CI matrix builds/tests all four packages on Windows, Ubuntu and macOS. See [SDK documentation](docs/SDKs.md) for Entity creation examples, platform coverage, nonce/key-custody guidance and registry release setup.
