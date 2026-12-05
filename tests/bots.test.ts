@@ -64,6 +64,12 @@ test("canonical JSON recursively sorts object keys and verifies core events", ()
   assert.equal(blake3Hex(canonicalJsonBytes({ a: 1 })), blake3Hex(canonicalJsonBytes({ a: 1 })));
   assert.equal(verifyLedgerEvent(makeLedgerEvent()), true);
 });
+test("canonical JSON preserves a literal __proto__ data key without prototype mutation", () => {
+  const value = JSON.parse('{"__proto__":{"polluted":true},"safe":1}') as Record<string, unknown>;
+  assert.equal(canonicalJsonString(value), '{"__proto__":{"polluted":true},"safe":1}');
+  assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, "polluted"), false);
+});
+
 test("canonical JSON rejects values that other SDKs cannot sign consistently", () => {
   assert.throws(() => canonicalJsonString(Number.NaN), /NaN or Infinity/);
   assert.throws(() => canonicalJsonBytes({ amount: Number.POSITIVE_INFINITY }), /NaN or Infinity/);
